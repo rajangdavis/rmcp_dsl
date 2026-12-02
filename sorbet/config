@@ -1,3 +1,4 @@
 --dir=examples
+--allowed-extension=.rb,.rbi,.rbst
 --dir=rbi
 --dir=sorbet/rbi/rmcp_dsl

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# L1 shim unit test (SPEC.md section 3). Runs every catalog example against real
+# L1 shim unit test (see DESIGN.md). Runs every catalog example against real
 # Ruby (native_ruby entries) or lib/rust (rust_type entries). No eval: entries name
 # a receiver kind and a method, and the harness calls public_send.
 #

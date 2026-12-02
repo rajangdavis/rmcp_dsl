@@ -23,7 +23,7 @@ class TestInit < Minitest::Test
     Dir.mktmpdir("init") do |dir|
       out, err, status = run_init("myserver", "-o", dir)
       assert status.success?, err
-      dsl = File.join(dir, "myserver.rmcp.rb")
+      dsl = File.join(dir, "myserver.rbst")
       bindings = File.join(dir, "bindings")
       assert File.file?(dsl), "the DSL file was not written"
       assert File.directory?(bindings), "the bindings/ folder was not written"
@@ -33,7 +33,7 @@ class TestInit < Minitest::Test
 
       source = File.read(dsl)
       assert_match(/\A# typed: true\n/, source)
-      assert_includes source, 'server "myserver"'
+      assert_includes source, 'mcp "myserver"'
       assert_includes source, "transport :stdio"
 
       check_out, check_err, check_status = Open3.capture3(RbConfig.ruby, EXE, "check", dsl)
@@ -56,7 +56,7 @@ class TestInit < Minitest::Test
   def test_force_overwrites_the_existing_file
     Dir.mktmpdir("init") do |dir|
       run_init("myserver", "-o", dir)
-      dsl = File.join(dir, "myserver.rmcp.rb")
+      dsl = File.join(dir, "myserver.rbst")
       File.write(dsl, "junk\n")
       out, err, status = run_init("myserver", "-o", dir, "--force")
       assert status.success?, err
@@ -69,7 +69,7 @@ class TestInit < Minitest::Test
     Dir.mktmpdir("init") do |dir|
       out, err, status = run_init("myserver", "-o", dir, "--no-bindings")
       assert status.success?, err
-      assert File.file?(File.join(dir, "myserver.rmcp.rb"))
+      assert File.file?(File.join(dir, "myserver.rbst"))
       refute File.exist?(File.join(dir, "bindings")), "bindings/ should be skipped"
       refute_includes out, "bindings"
     end
@@ -100,8 +100,8 @@ class TestInit < Minitest::Test
     Dir.mktmpdir("init") do |dir|
       out, err, status = run_init("here", chdir: dir)
       assert status.success?, err
-      assert File.file?(File.join(dir, "here.rmcp.rb"))
-      assert_includes out, File.join(".", "here.rmcp.rb")
+      assert File.file?(File.join(dir, "here.rbst"))
+      assert_includes out, File.join(".", "here.rbst")
     end
   end
 end

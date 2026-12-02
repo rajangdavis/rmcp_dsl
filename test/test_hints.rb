@@ -53,7 +53,7 @@ class TestHints < Minitest::Test
 
   def dsl(tool_extra: "", field: "field :text, :string", body: "text", params: "P")
     <<~RUBY
-      server "t", version: "0.1.0" do
+      mcp "t", version: "0.1.0" do
         params :P do
           #{field}
         end

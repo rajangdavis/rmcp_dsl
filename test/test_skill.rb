@@ -54,14 +54,22 @@ class TestSkill < Minitest::Test
 
   def test_every_body_method_and_notification_is_documented
     body = @files.fetch("rmcp-dsl/references/body-language.md")
-    RmcpDsl::Body::ALLOWED_METHODS.each { |m| assert_includes body, "`#{m}`" }
+    RmcpDsl::BODY_SURFACE.allowed_methods.each { |m| assert_includes body, "`#{m}`" }
     RmcpDsl::Notify::CODES.each_key { |code| assert_includes body, code }
   end
 
+  def test_every_surface_builtin_is_documented_somewhere_in_the_skill
+    text = @files.values.join("\n")
+    RmcpDsl::BODY_SURFACE.builtin_names.each do |name|
+      assert_match(/`#{Regexp.escape(name.to_s)}[`(]/, text, "no skill page documents the body built-in `#{name}`")
+    end
+  end
+
   def test_catalog_methods_are_all_allowed_in_bodies
+
     RmcpDsl::Skill.catalog.select { |e| e["receiver"] == "native_ruby" }.each do |entry|
       Array(entry["method"]).each do |m|
-        assert_includes RmcpDsl::Body::ALLOWED_METHODS, m, "#{entry['name']} names a method the body language refuses"
+        assert_includes RmcpDsl::BODY_SURFACE.allowed_methods, m, "#{entry['name']} names a method the body language refuses"
       end
     end
   end

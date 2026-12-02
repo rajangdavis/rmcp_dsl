@@ -13,12 +13,12 @@ require "tmpdir"
 
 class TestElicitation < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
-  EXAMPLE = File.expand_path("../examples/elicitation.rmcp.rb", __dir__)
+  EXAMPLE = File.expand_path("../examples/elicitation.rbst", __dir__)
 
   # A raw JSON-RPC client over stdio that answers elicitation requests while it waits for a reply.
   class Client
     def initialize(dir)
-      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", chdir: dir)
+      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", "--locked", chdir: dir)
       @next = 1
       @mode = :accept
       @asked = []
@@ -77,7 +77,7 @@ class TestElicitation < Minitest::Test
   def test_elicit_asks_the_client_and_reports_the_action_and_content
     Dir.mktmpdir("elicitation-out") do |dir|
       _out, build_err, status = Open3.capture3(RbConfig.ruby, EXE, "build", EXAMPLE, "-o", dir)
-      assert status.success?, "could not build examples/elicitation.rmcp.rb:\n#{build_err}"
+      assert status.success?, "could not build examples/elicitation.rbst:\n#{build_err}"
 
       client = Client.new(dir)
       begin

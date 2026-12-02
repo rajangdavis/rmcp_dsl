@@ -16,10 +16,10 @@ class TestRefusals < Minitest::Test
   EXAMPLE_BINDINGS = File.expand_path("../examples/bindings", __dir__)
   OPENAPI_FIXTURES = File.expand_path("fixtures/openapi", __dir__)
 
-  Dir.glob(File.expand_path("refusals/*.rb", __dir__)).sort.each do |file|
+  Dir.glob(File.expand_path("refusals/*.rbst", __dir__)).sort.each do |file|
     expect = File.foreach(file).first[/\A# expect: (.+)\s*\z/, 1] or raise "#{file}: first line must be `# expect: ...`"
 
-    define_method("test_refuses_#{File.basename(file, '.rb')}") do
+    define_method("test_refuses_#{File.basename(file, '.rbst')}") do
       # A file that uses bindings needs a bindings/ folder in its own directory, so it is compiled from a temporary
       # directory holding a copy of it and of the example bindings.
       Dir.mktmpdir("refusal") do |dir|
@@ -40,7 +40,7 @@ class TestRefusals < Minitest::Test
   end
 
   def test_every_example_still_compiles
-    Dir.glob(File.expand_path("../examples/*.rb", __dir__)).sort.each do |file|
+    Dir.glob(File.expand_path("../examples/*.rbst", __dir__)).sort.each do |file|
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, file, "--check")
       assert status.success?, "#{file} should compile:\n#{err}"
     end

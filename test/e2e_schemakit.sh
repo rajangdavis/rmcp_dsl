@@ -12,7 +12,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 3 search '{"query":"cats"}'
          call 4 search '{"query":"cats","limit":5}'
          call 5 search '{"limit":5}'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-300
 
 fail() { echo "FAIL: $1"; exit 1; }

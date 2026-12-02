@@ -20,16 +20,16 @@ so any change to them asks for a rebuild. Source:
 
 ## Problem
 
-`blender.rmcp.rb` holds the path to `python/mcp_scripts.py` in a setting, reads it with `Json.read_text` on
+`blender.rbst` holds the path to `python/mcp_scripts.py` in a setting, reads it with `Json.read_text` on
 every call, and names the function to run as a bare string (`run_module(..., "place", args)`). Nothing checks
 at build time that the file exists or that `def place` is in it; a typo is an `AttributeError` inside
 Blender. The Python that installs and invokes the module is itself built as escaped strings
-(`blender.rmcp.rb:102-104`), because there is no way to load a second file as text.
+(`blender.rbst:102-104`), because there is no way to load a second file as text.
 
 ## Surface
 
 ```ruby
-server "blender", version: "0.2.0" do
+mcp "blender", version: "0.2.0" do
   file "python/mcp_scripts.py", as: :scripts, env: "BLENDER_PYTHON",
        entries: %i[place look reveal material]
   file "python/runner.py", as: :runner
@@ -115,7 +115,7 @@ While editing (agent or human):
 - The rmcp_dsl LSP watches each declared file (`workspace/didChangeWatchedFiles`, gap #9; raj forwards a
   save to every live server under the root), so saving a `.py` that drops or un-annotates an entry, or
   renames or retypes a field, puts a diagnostic on the `file` line and on every `entry_args` call it breaks. An agent reads it with
-  `raj ctl lsp diagnostics blender.rmcp.rb --wait 10s` after saving the Python, without a build. The file's
+  `raj ctl lsp diagnostics blender.rbst --wait 10s` after saving the Python, without a build. The file's
   own syntax and types come from the Python server raj runs (WAVE-PLAN E10).
 - The scan reads the file on disk, as the server will; an unsaved `.py` buffer is not seen until it is saved.
 

@@ -14,7 +14,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          first 8 resources/list;           list 9 resources/list c2
          first 10 resources/templates/list; list 11 resources/templates/list c2
          first 12 resources/list
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-260
 
 fail() { echo "FAIL: $1"; exit 1; }

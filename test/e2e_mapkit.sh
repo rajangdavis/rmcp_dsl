@@ -27,7 +27,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 18 org '{"roster":{"bad":{"name":"Bad","level":-1}},"grid":{}}'
          call 19 org '{"roster":{"":{"name":"N","level":1}},"grid":{}}'
          call 20 org '{"roster":{"ann":{"name":"Ann","level":"x"}},"grid":{}}'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-240
 
 fail() { echo "FAIL: $1"; exit 1; }

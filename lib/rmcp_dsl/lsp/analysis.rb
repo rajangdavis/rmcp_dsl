@@ -2,8 +2,8 @@
 
 module RmcpDsl
   module Lsp
-    # What the compiler says about one version of one document. Nothing is cached across versions: a new
-    # Analysis is built per change (compiling a DSL file takes milliseconds). Positions are the compiler's
+    # What the compiler says about one version of one document. A new Analysis is built per change; the bodies a
+    # change did not touch are reused from the previous one (Analysis.lowerings), the rest is read again. Positions are the compiler's
     # (1-based line, 1-based byte column); see Lsp.
     #
     # A use_dsl fragment is compiled through the server file that includes it (Fragments.root_for), and a root's
@@ -18,6 +18,9 @@ module RmcpDsl
           self.severity ||= 1
         end
       end
+
+      # What the server remembers between versions of a document: each body's lowering, keyed by what it read.
+      def self.lowerings = (@lowerings ||= R2rCore::Incr::Db.new)
 
       ERROR_ROW = /\A(.+?):(\d+):(\d+): (.*)\z/
 
@@ -76,7 +79,8 @@ module RmcpDsl
       private
 
       def compile(collector)
-        ir = Sources.with(@path, @text) { Reader.new(@root, types: collector).read } # the editor's text, not the file on disk
+        # The editor's text, not the file on disk. Bodies the edit did not touch are not lowered again (Analysis.lowerings).
+        ir = Sources.with(@path, @text) { R2rCore::Verbs.with_incr(Analysis.lowerings) { Reader.new(@root, types: collector).read } }
         @files = ir["files"].to_a
         @ok = true
       rescue CompileError => e
@@ -143,13 +147,13 @@ module RmcpDsl
       end
     end
 
-    # A fragment (a file whose one top-level call is `fragment`) is checked through the server file that
-    # includes it. Its root is the first *.rmcp.rb, in the fragment's folder or one above it (up to MAX_UP, and
+    # A fragment (a file whose one top-level call is `fragment dsl: :mcp do`) is checked through the server file that
+    # includes it. Its root is the first *.rbst, in the fragment's folder or one above it (up to MAX_UP, and
     # not above a folder holding .git), that is not itself a fragment and says use_dsl for it, directly or
     # through other fragments. Buffers stand in for disk (Sources), so an unsaved use_dsl line counts.
     module Fragments
       MAX_UP = 4
-      HEAD = /\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*fragment\s*(?:do\b|\{)/
+      HEAD = /\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*fragment(?:\s+|\s*\(\s*)dsl:\s*:mcp\s*\)?\s*(?:do\b|\{)/
 
       module_function
 
@@ -159,7 +163,7 @@ module RmcpDsl
         want = RmcpDsl.canon(path)
         dir = File.dirname(want)
         (MAX_UP + 1).times do
-          Dir.glob(File.join(dir, "*.rmcp.rb")).sort.each do |cand|
+          Dir.glob(File.join(dir, "*.rbst")).sort.each do |cand|
             next if RmcpDsl.canon(cand) == want
 
             text = read(cand)

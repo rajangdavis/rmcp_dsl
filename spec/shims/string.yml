@@ -1,4 +1,4 @@
-# Shim catalog: string methods. Format described in SPEC.md section 2.
+# Shim catalog: string methods (see DESIGN.md).
 # receiver: native_ruby -> a plain Ruby String; rust_type -> Rust::Str.
 # Expected values are literal. Never compute them in the test.
 - name: String#strip

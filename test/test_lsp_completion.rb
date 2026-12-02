@@ -11,7 +11,7 @@ class TestLspCompletion < Minitest::Test
   C = "<C>"
 
   # text with one <C>: the text before the marker plus the following lines; the line's own tail is dropped.
-  def complete(source, path: "t.rmcp.rb")
+  def complete(source, path: "t.rbst")
     before, after = source.split(C, 2)
     rest = after.to_s.sub(/\A[^\n]*/, "")
     text = before + rest
@@ -24,7 +24,7 @@ class TestLspCompletion < Minitest::Test
   def labels(source) = complete(source).map { |i| i["label"] }
 
   HEADER = <<~RUBY
-    server "t", version: "0.1.0" do
+    mcp "t", version: "0.1.0" do
       params :Address do
         field :city, :string
         field :zip, :i32
@@ -130,7 +130,7 @@ class TestLspCompletion < Minitest::Test
   # --- maps -------------------------------------------------------------------------------------------------
 
   MAP_HEADER = <<~RUBY
-    server "t", version: "0.1.0" do
+    mcp "t", version: "0.1.0" do
       params :MapParams do
         field :text, :string
         field :scores, map(:i64)
@@ -256,7 +256,7 @@ class TestLspCompletion < Minitest::Test
     # the line that reads scores sits in a string, where nothing is offered, so it is replaced by `scores.`
     text = example("mapkit").lines.map { |l| l.include?("scores.fetch") ? "      scores.\n" : l }.join
     row = text.lines.index("      scores.\n")
-    got = RmcpDsl::Lsp::Completion.at(RmcpDsl::Lsp::Analysis.new("e.rmcp.rb", text), row, 13).map { |i| i["label"] }
+    got = RmcpDsl::Lsp::Completion.at(RmcpDsl::Lsp::Analysis.new("e.rbst", text), row, 13).map { |i| i["label"] }
     assert_includes got, "fetch"
     assert_includes got, "keys"
   end
@@ -361,9 +361,9 @@ class TestLspCompletion < Minitest::Test
     kw = complete("#{HEADER}  tool :x, #{C}").find { |i| i["label"] == "read_only:" }
     assert_equal({ "kind" => "markdown", "value" => RmcpDsl::Docs.keyword(:tool, :read_only) }, kw["documentation"])
     assert_equal "true or false", kw["detail"]
-    tool = complete("server \"x\", version: \"1\" do\n  #{C}").find { |i| i["label"] == "tool" }
+    tool = complete("mcp \"x\", version: \"1\" do\n  #{C}").find { |i| i["label"] == "tool" }
     assert_equal RmcpDsl::Docs.call(:tool), tool["documentation"]["value"]
-    assert_equal "A tool the server offers", tool["detail"]
+    assert_equal "MCP tool declaration", tool["detail"]
   end
 
   def test_fixed_string_choices_are_offered_in_a_list
@@ -378,8 +378,8 @@ class TestLspCompletion < Minitest::Test
 
   # --- declarations -----------------------------------------------------------------------------------------
 
-  def test_server_block_statements
-    items = complete("server \"x\", version: \"1\" do\n  #{C}")
+  def test_mcp_block_statements
+    items = complete("mcp \"x\", version: \"1\" do\n  #{C}")
     names = items.map { |i| i["label"] }
     %w[params output tool helper prompt resource transport].each { |n| assert_includes names, n }
     refute_includes names, "field"
@@ -387,20 +387,20 @@ class TestLspCompletion < Minitest::Test
     tool = items.find { |i| i["label"] == "tool" }
     assert_equal 2, tool["insertTextFormat"]
     assert_includes tool["insertText"], "body do |"
-    assert_equal %w[tool], labels("server \"x\", version: \"1\" do\n  to#{C}")
+    assert_equal %w[tool], labels("mcp \"x\", version: \"1\" do\n  to#{C}")
   end
 
-  def test_top_level_offers_server_and_fragment
-    assert_equal %w[server fragment], labels("#{C}")
+  def test_top_level_offers_mcp
+    assert_equal %w[mcp fragment], labels("#{C}")
   end
 
   def test_params_and_output_blocks_offer_field
-    assert_equal %w[field], labels("server \"x\", version: \"1\" do\n  params :P do\n    #{C}")
-    assert_equal %w[field], labels("server \"x\", version: \"1\" do\n  output :P do\n    #{C}")
+    assert_equal %w[field], labels("mcp \"x\", version: \"1\" do\n  params :P do\n    #{C}")
+    assert_equal %w[field], labels("mcp \"x\", version: \"1\" do\n  output :P do\n    #{C}")
   end
 
   def test_tool_prompt_and_resource_blocks
-    head = "server \"x\", version: \"1\" do\n"
+    head = "mcp \"x\", version: \"1\" do\n"
     assert_equal %w[body], labels("#{head}  tool :t, params: :P, description: \"d\" do\n    #{C}")
     assert_equal %w[body message complete], labels("#{head}  prompt :t, params: :P, description: \"d\" do\n    #{C}")
     assert_equal %w[body complete], labels("#{head}  resource :t, uri: \"u\" do\n    #{C}")
@@ -414,10 +414,10 @@ class TestLspCompletion < Minitest::Test
   # --- robustness -------------------------------------------------------------------------------------------
 
   def test_garbage_never_raises
-    junk = ["", "\n\n", "end end end", "do |", "} ) ] .", "server do do do\n  tool", "\u0000ÿ\u{1F600}.", "x = = =\n.",
+    junk = ["", "\n\n", "end end end", "do |", "} ) ] .", "mcp do do do\n  tool", "\u0000ÿ\u{1F600}.", "x = = =\n.",
             "body do |a,\n  a.", "tool :x, params: , , ,", "helper :h, args: [[[", "\"unterminated", "{ |w| w.", "..."]
     junk.each do |text|
-      analysis = RmcpDsl::Lsp::Analysis.new("g.rmcp.rb", text)
+      analysis = RmcpDsl::Lsp::Analysis.new("g.rbst", text)
       lines = [text.split("\n", -1).size + 2, 1].max
       lines.times do |row|
         [0, 1, 3, 40].each do |col|
@@ -426,19 +426,19 @@ class TestLspCompletion < Minitest::Test
         end
       end
     end
-    assert_kind_of Array, RmcpDsl::Lsp::Completion.at(RmcpDsl::Lsp::Analysis.new("g.rmcp.rb", "x"), -3, -5)
+    assert_kind_of Array, RmcpDsl::Lsp::Completion.at(RmcpDsl::Lsp::Analysis.new("g.rbst", "x"), -3, -5)
   end
 
   # --- real examples ----------------------------------------------------------------------------------------
 
-  def example(name) = File.read(File.expand_path("../examples/#{name}.rmcp.rb", __dir__))
+  def example(name) = File.read(File.expand_path("../examples/#{name}.rbst", __dir__))
 
   def cut_at(text, needle)
     line = text.lines.index { |l| l.include?(needle) } or flunk "no line with #{needle}"
     row = line
     col = text.lines[line].index(needle) + needle.length
     text = (text.lines[0...line] + [text.lines[line][0...col]] + text.lines[(line + 1)..]).join
-    [RmcpDsl::Lsp::Analysis.new("e.rmcp.rb", text), row, col]
+    [RmcpDsl::Lsp::Analysis.new("e.rbst", text), row, col]
   end
 
   def test_listkit_chain
@@ -468,9 +468,18 @@ class TestLspCompletion < Minitest::Test
     end
   end
 
+  def test_every_surface_builtin_is_completed_or_listed_as_not
+    surface = RmcpDsl::BODY_SURFACE
+    completion = RmcpDsl::Lsp::Completion
+    callable = surface.calls.keys + surface.statements.keys
+    assert_empty callable - completion::BUILTIN_COMPLETIONS.keys - completion::UNCOMPLETED, "add a completion or list it as uncompleted"
+    assert_empty completion::BUILTIN_COMPLETIONS.keys - surface.builtin_names, "completes a name the surface does not register"
+    assert_empty completion::UNCOMPLETED - callable, "lists as uncompleted a name the surface does not register"
+  end
+
   def test_method_tables_are_known_to_the_compiler
     tables = [RmcpDsl::Lsp::Completion::STRING_METHODS, RmcpDsl::Lsp::Completion::INT_METHODS, RmcpDsl::Lsp::Completion::LIST_RET]
     names = tables.flat_map(&:keys) - %w[times upto downto nil?]
-    assert_empty names - RmcpDsl::Body::ALLOWED_METHODS
+    assert_empty names - RmcpDsl::BODY_SURFACE.allowed_methods
   end
 end

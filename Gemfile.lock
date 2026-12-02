@@ -1,3 +1,8 @@
+PATH
+  remote: ../r2r-core
+  specs:
+    r2r-core (0.1.0)
+
 GEM
   remote: https://rubygems.org/
   specs:
@@ -21,6 +26,7 @@ PLATFORMS
 DEPENDENCIES
   minitest
   prism (~> 1.9)
+  r2r-core!
   sorbet
   sorbet-runtime
 
@@ -28,6 +34,7 @@ CHECKSUMS
   drb (2.2.3) sha256=0b00d6fdb50995fe4a45dea13663493c841112e4068656854646f418fda13373
   minitest (6.0.6) sha256=153ea36d1d987a62942382b61075745042a2b3123b1cd48f4c3675af9cc7d6f1
   prism (1.9.0) sha256=7b530c6a9f92c24300014919c9dcbc055bf4cdf51ec30aed099b06cd6674ef85
+  r2r-core (0.1.0)
   sorbet (0.6.13528) sha256=a4235bbe715e09e1be0e48fca5b006323d3d800c4d1966c40cbeeda92aadc776
   sorbet-runtime (0.6.13528) sha256=c89d1c6936db4d2107732be5cc6d7649ccf3b5a095ae211a312e21fba82fd53a
   sorbet-static (0.6.13528-aarch64-linux) sha256=a3791ba6df0c58b30b8cd137b473b5a3758d2892632a64cb580f0fb5e9bc3ad2

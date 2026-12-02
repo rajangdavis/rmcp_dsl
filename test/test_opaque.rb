@@ -33,7 +33,7 @@ class TestOpaque < Minitest::Test
   RUBY
 
   DSL = <<~RUBY
-    server "t", version: "0.1.0" do
+    mcp "t", version: "0.1.0" do
       use_bindings :doc
       params :P do
         field :page, Doc::Page
@@ -51,8 +51,8 @@ class TestOpaque < Minitest::Test
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "bindings"))
       File.write(File.join(dir, "bindings", "doc.rb"), binding_text)
-      File.write(File.join(dir, "server.rmcp.rb"), dsl)
-      yield RmcpDsl.read(File.join(dir, "server.rmcp.rb"))
+      File.write(File.join(dir, "server.rbst"), dsl)
+      yield RmcpDsl.read(File.join(dir, "server.rbst"))
     end
   end
 
@@ -98,7 +98,7 @@ class TestOpaque < Minitest::Test
 
   def test_a_type_without_wire_still_works_inside_a_body
     dsl = <<~RUBY
-      server "t", version: "0.1.0" do
+      mcp "t", version: "0.1.0" do
         use_bindings :doc
         params :P do
           field :text, :string
@@ -133,11 +133,11 @@ class TestOpaque < Minitest::Test
 
   def test_the_registry_is_per_read_so_a_later_file_does_not_see_an_earlier_types
     compile(format(BINDING, wire: ", wire: true")) { |_| assert RmcpDsl::CompositeTypes::Opaque.entry("Doc::Page") }
-    plain = "server \"t\", version: \"0.1.0\" do\n  tool :t, params: :P, description: \"x\" do\n    body { |x| x }\n  end\n  transport :stdio\nend\n"
+    plain = "mcp \"t\", version: \"0.1.0\" do\n  tool :t, params: :P, description: \"x\" do\n    body { |x| x }\n  end\n  transport :stdio\nend\n"
     Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "s.rmcp.rb"), plain)
+      File.write(File.join(dir, "s.rbst"), plain)
       begin
-        RmcpDsl.read(File.join(dir, "s.rmcp.rb"))
+        RmcpDsl.read(File.join(dir, "s.rbst"))
       rescue RmcpDsl::CompileError
         nil
       end

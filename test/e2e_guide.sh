@@ -16,7 +16,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          rpc 7 prompts/get '{"name":"illustrated","arguments":{"topic":"caching"}}'
          rpc 8 resources/read '{"uri":"guide://logo"}'
          rpc 9 resources/read '{"uri":"guide://chapter"}'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-200
 
 fail() { echo "FAIL: $1"; exit 1; }

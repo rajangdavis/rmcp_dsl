@@ -15,7 +15,7 @@ class TestListDefaults < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       params :P do
         field :tags, :string_list, default: ["a", "b"]
         field :ids, :i64_list, default: []
@@ -34,7 +34,7 @@ class TestListDefaults < Minitest::Test
 
   def with_source(source)
     Dir.mktmpdir("list-defaults") do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, source)
       RmcpDsl::Notify.reset!
       yield file
@@ -75,7 +75,7 @@ class TestListDefaults < Minitest::Test
       out = File.join(File.dirname(file), "out")
       _o, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", file, "-o", out)
       assert status.success?, err
-      _o, err, status = Open3.capture3("cargo", "check", "-q", chdir: out)
+      _o, err, status = Open3.capture3("cargo", "check", "-q", "--locked", chdir: out)
       assert status.success?, "cargo check refused the emitted crate:\n#{err}"
     end
   end

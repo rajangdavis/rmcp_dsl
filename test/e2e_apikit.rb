@@ -54,7 +54,7 @@ end
 
 class Client
   def initialize(env)
-    @in, @out, @err, @wait = Open3.popen3(env, "cargo", "run", "-q", chdir: DIR)
+    @in, @out, @err, @wait = Open3.popen3(env, "cargo", "run", "-q", "--locked", chdir: DIR)
     @next = 1
     request("initialize", { "protocolVersion" => "2025-03-26", "capabilities" => {}, "clientInfo" => { "name" => "e2e", "version" => "0" } })
     send_line({ "jsonrpc" => "2.0", "method" => "notifications/initialized" })

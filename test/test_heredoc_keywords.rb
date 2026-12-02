@@ -25,7 +25,7 @@ class TestHeredocKeywords < Minitest::Test
 
   def read_source(source)
     Dir.mktmpdir("heredoc") do |dir|
-      path = File.join(dir, "s.rmcp.rb")
+      path = File.join(dir, "s.rbst")
       File.write(path, source)
       RmcpDsl::Notify.reset!
       return RmcpDsl.read(path)
@@ -33,13 +33,13 @@ class TestHeredocKeywords < Minitest::Test
   end
 
   def test_a_heredoc_is_an_instructions_value
-    source = "server \"s\", version: \"0.1.0\", instructions: <<~'TXT' do\n  Line one.\n  Line two.\nTXT\n#{BODY}"
+    source = "mcp \"s\", version: \"0.1.0\", instructions: <<~'TXT' do\n  Line one.\n  Line two.\nTXT\n#{BODY}"
     ir = read_source(source)
     assert_equal "Line one.\nLine two.\n", ir["instructions"]
   end
 
   def test_a_do_after_the_terminator_names_where_it_goes
-    source = "server \"s\", version: \"0.1.0\",\n       instructions: <<~'TXT'\n  Prose.\nTXT\n       do\n#{BODY}"
+    source = "mcp \"s\", version: \"0.1.0\",\n       instructions: <<~'TXT'\n  Prose.\nTXT\n       do\n#{BODY}"
     err = assert_raises(RmcpDsl::CompileError) { read_source(source) }
     assert_match(/goes at the end of the line that opens the heredoc/, err.message)
   end

@@ -14,14 +14,14 @@ require "tmpdir"
 
 class TestRoots < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
-  EXAMPLE = File.expand_path("../examples/rootskit.rmcp.rb", __dir__)
+  EXAMPLE = File.expand_path("../examples/rootskit.rbst", __dir__)
 
   # Build the example once; both tests run the same binary.
   def self.build_dir
     @build_dir ||= begin
       dir = Dir.mktmpdir("roots-out")
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", EXAMPLE, "-o", dir)
-      raise "could not build examples/rootskit.rmcp.rb:\n#{err}" unless status.success?
+      raise "could not build examples/rootskit.rbst:\n#{err}" unless status.success?
 
       dir
     end
@@ -36,7 +36,7 @@ class TestRoots < Minitest::Test
   # unsupported client would.
   class Client
     def initialize(dir, roots: true)
-      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", chdir: dir)
+      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", "--locked", chdir: dir)
       @next = 1
       @roots = roots
       @asked = []

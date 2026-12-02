@@ -5,7 +5,7 @@ require "rmcp_dsl"
 
 class TestLspDefinition < Minitest::Test
   EXAMPLES = File.expand_path("../examples", __dir__)
-  URI = "file:///work/examples/x.rmcp.rb"
+  URI = "file:///work/examples/x.rbst"
 
   def analyse(name)
     path = File.join(EXAMPLES, name)
@@ -41,44 +41,44 @@ class TestLspDefinition < Minitest::Test
   end
 
   def test_params_keyword_goes_to_the_params_declaration
-    a = analyse("webkit.rmcp.rb")
+    a = analyse("webkit.rbst")
     assert_equal expected(a, "params :UrlParams do", "UrlParams"), definition(a, "params: :UrlParams", 11)
   end
 
   def test_output_keyword_goes_to_the_output_declaration
-    a = analyse("statkit.rmcp.rb")
+    a = analyse("statkit.rbst")
     assert_equal expected(a, "output :Stats do", "Stats"), definition(a, "output: :Stats", 11)
   end
 
   def test_result_call_goes_to_the_output_declaration
-    a = analyse("statkit.rmcp.rb")
+    a = analyse("statkit.rbst")
     assert_equal expected(a, "output :Counts do", "Counts"), definition(a, "result(:Counts", 9)
   end
 
   def test_nested_field_type_goes_to_the_declaration
-    a = analyse("formkit.rmcp.rb")
+    a = analyse("formkit.rbst")
     assert_equal expected(a, "params :Address do", "Address"), definition(a, "field :address, :Address", 18)
-    b = analyse("statkit.rmcp.rb")
+    b = analyse("statkit.rbst")
     assert_equal expected(b, "output :Counts do", "Counts"), definition(b, "field :counts, :Counts", 17)
   end
 
   def test_helper_call_goes_to_the_helper_name
-    a = analyse("webkit.rmcp.rb")
+    a = analyse("webkit.rbst")
     assert_equal expected(a, "helper :checked_host,", "checked_host"), definition(a, "host = checked_host(url)", 10)
   end
 
   def test_unknown_names_and_other_places_answer_nil
-    a = analyse("webkit.rmcp.rb")
+    a = analyse("webkit.rbst")
     assert_nil definition(a, "use_bindings :html", 15)
     assert_nil definition(a, "Url.valid?(url)", 1)
     assert_nil definition(a, "host = checked_host(url)", 1)
-    assert_nil RmcpDsl::Lsp::Definition.at(RmcpDsl::Lsp::Analysis.new("x.rmcp.rb", "x :Nowhere\n"), 0, 5, URI)
+    assert_nil RmcpDsl::Lsp::Definition.at(RmcpDsl::Lsp::Analysis.new("x.rbst", "x :Nowhere\n"), 0, 5, URI)
     assert_nil RmcpDsl::Lsp::Definition.at(a, 0, 0, URI)
   end
 
   def test_utf16_columns_after_non_ascii
     text = <<~RB
-      server "x", version: "0.1.0" do
+      mcp "x", version: "0.1.0" do
         params :P do
           field :name, :string
         end
@@ -99,7 +99,7 @@ class TestLspDefinition < Minitest::Test
   end
 
   def test_outline_of_formkit
-    a = analyse("formkit.rmcp.rb")
+    a = analyse("formkit.rbst")
     outline = RmcpDsl::Lsp::Outline.for(a)
     assert_equal 1, outline.size
     server = outline.first
@@ -117,7 +117,7 @@ class TestLspDefinition < Minitest::Test
   end
 
   def test_outline_ranges_contain_their_selection_ranges
-    %w[formkit.rmcp.rb webkit.rmcp.rb notekit.rmcp.rb statkit.rmcp.rb].each do |name|
+    %w[formkit.rbst webkit.rbst notekit.rbst statkit.rbst].each do |name|
       walk(RmcpDsl::Lsp::Outline.for(analyse(name))) do |sym|
         s = sym["range"]
         sel = sym["selectionRange"]
@@ -135,10 +135,10 @@ class TestLspDefinition < Minitest::Test
   end
 
   def test_outline_of_webkit_has_helpers_and_statkit_outputs
-    names = RmcpDsl::Lsp::Outline.for(analyse("webkit.rmcp.rb")).first["children"].select { |c| c["kind"] == 12 }.map { |c| c["name"] }
+    names = RmcpDsl::Lsp::Outline.for(analyse("webkit.rbst")).first["children"].select { |c| c["kind"] == 12 }.map { |c| c["name"] }
     assert_includes names, "checked_host"
     assert_includes names, "check_url"
-    outputs = RmcpDsl::Lsp::Outline.for(analyse("statkit.rmcp.rb")).first["children"].select { |c| c["kind"] == 11 }
+    outputs = RmcpDsl::Lsp::Outline.for(analyse("statkit.rbst")).first["children"].select { |c| c["kind"] == 11 }
     assert_equal %w[Counts Stats], outputs.map { |c| c["name"] }
     assert_equal %w[items unique], outputs.first["children"].map { |c| c["name"] }.sort
   end

@@ -10,7 +10,7 @@ c_upper='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"upper",
 c_echo='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"-n $(echo pwned) `id` \"q\" ; rm -rf /"}}}'
 c_missing='{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{"text":"x"}}}'
 c_fails='{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"fails","arguments":{"text":"x"}}}'
-out=$( (printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$init" "$inited" "$c_upper" "$c_echo" "$c_missing" "$c_fails"; sleep 3) | (cd "$dir" && cargo run -q) )
+out=$( (printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$init" "$inited" "$c_upper" "$c_echo" "$c_missing" "$c_fails"; sleep 3) | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out"
 printf '%s\n' "$out" | grep -q '"serverInfo":{"name":"execdemo","version":"0.1.0"}' || { echo "FAIL: serverInfo"; exit 1; }
 printf '%s\n' "$out" | grep -q '"id":2,"result":{"content":\[{"type":"text","text":"HELLO WORLD"}\]' || { echo "FAIL: upper result"; exit 1; }

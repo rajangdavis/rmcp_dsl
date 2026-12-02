@@ -1,0 +1,311 @@
+{
+  "examples/add.rbst": {
+    "ir": "fefa762772b8225998de7181b0124bcc898afb525d4be010c5601c8112939b12",
+    "files": {
+      "Cargo.toml": "760b8307e957487ad61f7f29d8a162ea428af69f0d97a64cd9c402bd8ecd1f8a",
+      "rmcp_dsl.map.json": "6e209a043465614ed90cfbf14c2be6dfdf7e95225f069c724520ab7d96b457d0",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "d3bae7c362d3af0abe1c5c62f9829d304c7dbafeb16a36959616231ce08b1937"
+    }
+  },
+  "examples/apikit.rbst": {
+    "ir": "a389a9b41a93238245e5d58ea60c12c52a7bd2db86f116f8024faf3698df0371",
+    "files": {
+      "Cargo.toml": "64d62625806da4a836e518b14a9ec9d9a0740c5a9133f51bf9dfd2f1af3c4a9e",
+      "rmcp_dsl.map.json": "d5a0d711b42265512f39bee94c9d588c638cbc51c6f03b5267b74eb7f771b69e",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "65dff60b664816c061ce0f9cfa4944aa22b7b770a567b2406da80dfd0f89ab3f"
+    }
+  },
+  "examples/arith.rbst": {
+    "ir": "fc4b1673894d70254e063e0a3fd0a2595362aaee5c7acfd3e88be4ec6ff45821",
+    "files": {
+      "Cargo.toml": "a28e8417b32fc17c10416ddc2f6baf7ac3a7dcdf5b3a102c97e2ff0ec5a64976",
+      "rmcp_dsl.map.json": "1893ebb80dc527a91d3c790f7c88ed0c1a38c4f89f032754199dceacd778e89a",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "49cf70133d16558edb9f30b00cfc55dbe832deffa3d40a3350cffbb31ec6afb5"
+    }
+  },
+  "examples/bindings.rbst": {
+    "ir": "0eaf9304e5cc26d5a654ea90a71c76ad42cbf179a4c5658290bccc270be2a4eb",
+    "files": {
+      "Cargo.toml": "ce39a49067ef48d6804021241fe7c7350fb7a2d893f74747c0dd9b2a8577c5b1",
+      "rmcp_dsl.map.json": "40a06d88dfd83fbd9c9614d67b098a6212c3503ac17ad30bc7c0f5a780c3355d",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "ee256a2232117cb1c2093eb2d2ad22c3ec387f36b36ef121ca9a6b4a25cdd81a"
+    }
+  },
+  "examples/configkit.rbst": {
+    "ir": "2d353f800dddbb5a1483b7f4c3c6f94c9ee5132b234c5985519e83846f3c18da",
+    "files": {
+      "Cargo.toml": "98d2c0cfe738c69d66477735e97a09352405c8c5cc24170135cb87f4d7f03c5f",
+      "rmcp_dsl.map.json": "84d3c61fbdb79a989f95f93671e7577d71579717b326d3e16621fd51d4415bbe",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "63c16ce71821ee2fa663742f2806d91c7b0c0ab413c977eb4e4b30e1c0af7d06"
+    }
+  },
+  "examples/contentkit.rbst": {
+    "ir": "9cd963e79a0b1a9aff6f5e1af0786a684d50126f81522a90dee1fce2a5bc0d53",
+    "files": {
+      "Cargo.toml": "6a5b3509fc7144568619fbf699714091f327d13493850b7f072179ac15f51c5e",
+      "rmcp_dsl.map.json": "1337e683d3f44848c33d129dbfab55afebc6cbe6d788c16fe85d5e8b8583a7b7",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "28604455d3869334d3f91942bb133e8a622cfbf48eecfd6dcd7519f5ef23f6a7"
+    }
+  },
+  "examples/elicitation.rbst": {
+    "ir": "a892178ff8c5652f3d4b1e532597b66e496547d65e797c757846df4ebb1d9b7c",
+    "files": {
+      "Cargo.toml": "2fe88ef8a3805d636731b2c2e93ae17f836c2b0bb08de93eb2eed1056eb6ae47",
+      "rmcp_dsl.map.json": "0ef9f722a0fbeb1dd1c8c3a8ce8c5284a2fbec53bf172ac7aa2a495080228dc2",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "4bd5d940123ae83546f2505277b11d7f4b0f5a79264b8f9f0f5dc99d9f6ce0f1"
+    }
+  },
+  "examples/exec.rbst": {
+    "ir": "1f59da2e19217552159f196511f4938a5043ff11469ca3d1f8ae218c774a28d9",
+    "files": {
+      "Cargo.toml": "6dee43aff444a0e532d75585db16cfc59bf38242bf14d7ac3b310f333e6883df",
+      "rmcp_dsl.map.json": "ba8aca13a11bfc9913bd212e087196df107b0a0f0ce7f271c73c49eadbb85d28",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "42a9a39b97e774289e6550e719e9327f54ce0f872b2538fdafc4def22bfb7424"
+    }
+  },
+  "examples/fetchkit.rbst": {
+    "ir": "94ee3e57ccac26f74b9a1cb640a85727f5cc1822d4e12121ab8d89bbaa03bff2",
+    "files": {
+      "Cargo.toml": "ff37e147f51c4640e5060f4896e8ce06ed51bfdd5a558be6265b29b764016d5a",
+      "rmcp_dsl.map.json": "31413780cb03e2a0d7fb8b74cc2e199b3328875ae1dca9924d2f867e2b7e574e",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/guard.rs": "5b4f590ed363749d4e52ad3c1b1eddad31ba1c8a5fa574672e4cc8010430d9ad",
+      "src/main.rs": "92483a1df711d0505c337ec6f6767b7c396b4443f4429902b077164932dd87f8"
+    }
+  },
+  "examples/formkit.rbst": {
+    "ir": "6a99ff4ac2a6b58cb848bd899b587eb99e27588560a8cbc7f0a57f5fdf885fe7",
+    "files": {
+      "Cargo.toml": "7e3c3c578db9bcdf38c919e8e9b433314b47b0bdd51cd70b8e1e8ad67990bba7",
+      "rmcp_dsl.map.json": "e60ce908d85db1f1ee93808847bbd69ea5e29e6f17f5fce84e3cb1566490f96a",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "cbd707517d5d66ba377e82cd81a3b8d40cbf55bc217ea9e1c42a51e440a6c62a"
+    }
+  },
+  "examples/guide.rbst": {
+    "ir": "f946daf88c992a4483dc9f8aa30e935bccad248383ade2cfd3ed84bb63ba3a51",
+    "files": {
+      "Cargo.toml": "8f6fa66199dba3ffb13a985d911ae4ec097cb309f9acee957b0d4727d5bfd49b",
+      "rmcp_dsl.map.json": "3557808886857369fd39322ea23fe255724f1f851c314ab2921b4df1e551670e",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "a56548f6cb3561ff988e78ee395c57b8a288d401bb3b81bafc21bee6b556a2c4"
+    }
+  },
+  "examples/hooked.rbst": {
+    "ir": "5eb9fb15e5720014764877bcd56bffbcd3d15b1932f921949530583279d184d0",
+    "files": {
+      "Cargo.toml": "7c911cbcce031f532b3ba6cdecf89868abfbbbeb39d4507b595202a5c4a0c917",
+      "rmcp_dsl.map.json": "0cb88efb12b56d65e413b66bb6a57a11315a8972043afb2f507d074ee842b660",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/loud.rs": "c384b87fae0f8802d51e353f2c5467d38ba65d3c20cbe3edb011db7702eecf68",
+      "src/main.rs": "1cca228b0e1b29c773cd144277da2bc4a18b0e3dacfb62d48299242e3eac9f70"
+    }
+  },
+  "examples/httpauth.rbst": {
+    "ir": "f4e19339635fdda61bae2810ea07373ad2eff3e4978d0fe2d92b912807eb589c",
+    "files": {
+      "Cargo.toml": "448834e2e1c463effe31a2e625d0ca05ec05a3e8fa7fe84ec95fbbcddbf977ac",
+      "rmcp_dsl.map.json": "52da457d737b75689d296ab47b56a2311650fcd668ee3f2413aac5db8a5892e0",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "97b78891f3fb526b94911858afd2b7b2e2ebb70b54f09c0acb182a393a461549"
+    }
+  },
+  "examples/httpdiscover.rbst": {
+    "ir": "ff59b409150d0fc44c42dc9f8338a1c451ccde617cb194e4ef484262376285ab",
+    "files": {
+      "Cargo.toml": "56bd81049d4194a9232e2eff9d5bf17a896e5612c15b21e757a96815dbadece5",
+      "rmcp_dsl.map.json": "5280ad8e88d48b9decea5f8b54ffc11ce5b03845ab56b5d940ae25ed00604127",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "60e0e7051c1f364f5afc8fc55d0a51ff9990f16738ae96d54165baf7b2d9e3d0"
+    }
+  },
+  "examples/httpkit.rbst": {
+    "ir": "28782ab393557b364a0a7230b2da0771672d4f9736c4ac8e374f0e79b80b473a",
+    "files": {
+      "Cargo.toml": "8c37dfc76c7f33e97aa3b3d54e71eedbce6cd7a43165977837b871cbab4c8ece",
+      "rmcp_dsl.map.json": "ec51a98b777df882885d923b6953e29e2ae4042683778965c0cc0a17c48e77bd",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "bb1a9e9fe54ccf5dacfffc445d6deebff4d8912380f56b7dfbedecfda852c8b1"
+    }
+  },
+  "examples/httpoauth.rbst": {
+    "ir": "36667cfbd059b76d421064f2fa7254827b9084d12f88bae94cc366667e3c39d5",
+    "files": {
+      "Cargo.toml": "5328dc49b3e91c6708cbacd45dd06d5ce2705c385539726a51f8b09ac62cf728",
+      "rmcp_dsl.map.json": "20f1f7b004c0945bf39f75c38071ef5668744ed775a1c7efa1cd81de8a4ed126",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "0a046b91d4123f06ef40d0317bb9c5dfe72aefddf85eb559922ffa63a61390af"
+    }
+  },
+  "examples/injected.rbst": {
+    "ir": "7d8b003a90b0239195307654a1246a4beedb75eb9c7081ce1c25ed90e5f0b489",
+    "files": {
+      "Cargo.toml": "4d6bab2e9dfae378376ee374ca234ab0c91c68b91793a98c065920159b270a5c",
+      "rmcp_dsl.map.json": "3b9446e589d4c16901c444488efbc41cd42141f493305f4c37a62affd75fffd4",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "ee15e0fc4e903be00d18ba39edf2e0b66880c3ba9416fb23041bba228e3ed5b5"
+    }
+  },
+  "examples/jsonkit.rbst": {
+    "ir": "6fbd48217a66cd5aef67b4036bf846fdb72493710dd1e970e06ed8029c835bb5",
+    "files": {
+      "Cargo.toml": "d7276782d7aacc8435a02b5a8154f50511e050bf734fd2bcde8ce61747926397",
+      "rmcp_dsl.map.json": "2257d3790e936400f36c3731f5d90c09c67d8327f252d64e07d295cb338df481",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "23da059e03b4e96abe7b7cf820c89eadf32118435aacab608aefd384490ed3bf"
+    }
+  },
+  "examples/listkit.rbst": {
+    "ir": "2f5aeab4623359b95bed3260171e954dbdc27752cc53557d5c55f54de2bc2adf",
+    "files": {
+      "Cargo.toml": "e1f7665258a4fa1f53bedee154990b4d26d0c3b4e2a54bee9d20f5e4594f26e8",
+      "rmcp_dsl.map.json": "9a4da44150255613c46f265cdce91396af9ea10999cecdf1e7484ccf2611c763",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "b03f7038e7879bc48b48d5e0a227ab87d890362836256525a7edb79c9cb291b7"
+    }
+  },
+  "examples/livekit.rbst": {
+    "ir": "2025994366854fc5c81a8dec540aef6d7d43cee095bf6304128966c3d9d520f9",
+    "files": {
+      "Cargo.toml": "521c502156b6ecff0d34252f1a2289724fa4b501904a4b348e50d41ec6e20353",
+      "rmcp_dsl.map.json": "97f9c077619efdc85d8678f1214fbc40991e4f26665074ceef51e6ee2e7bb305",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "eb6869056787e22e849a07d339056cb5c30962ce8486f287389e77ea564c3362"
+    }
+  },
+  "examples/logkit.rbst": {
+    "ir": "c9cbe28e29fa542750f82d3106e413dbc8c977d1d1ecc676a7b62d2c38a28ab9",
+    "files": {
+      "Cargo.toml": "932cbaf7266ea2559c2736165b973ecf767afba0a69015e5bdf080ae8f296c4b",
+      "rmcp_dsl.map.json": "081a2e66bf459f0023950a3337981fce17101c05dbc4875eb437a9bc139f3b72",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "aced9fe4f8d42845eca6539a88dc48f4deddc1d222f69df67cfca63136a34074"
+    }
+  },
+  "examples/mapkit.rbst": {
+    "ir": "97d20c5df7d280010697c48f949f2f82d4c342a2d84c7668b1a15321222a0508",
+    "files": {
+      "Cargo.toml": "43d9dfa6eeae20ee92a637eeb56b6bbd7b1bf46a152fa56bc3efbc7b98c89261",
+      "rmcp_dsl.map.json": "d8f87c2dcab8cb9c157f0efbb20ca49f0a8c215c707728c6b4c3716409ad903b",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "8f53218ca0c33dffae08bd68c3bd7548d447902cd1aa32bd693b69234773a546"
+    }
+  },
+  "examples/notekit.rbst": {
+    "ir": "9809a4189b0ad72396f4ff4c0d385e6d16efde86f9922b63712145eeb5222ff7",
+    "files": {
+      "Cargo.toml": "c95011bcbb3143f5bc228986cd777e2d6f080f0ff071f87298151e8b64115225",
+      "rmcp_dsl.map.json": "85acb1180e2573d4c6455ebf28f7575320962d5119b5edf4a0bef1d3dba94727",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "3aa99e7ba8a1235f620bbc11b66092445557c7953b39cc0e295be880fcb66db5"
+    }
+  },
+  "examples/pagekit.rbst": {
+    "ir": "b3e9752100f4cccf88837c92c1331bd75428f88244e49adc9412181ef3998078",
+    "files": {
+      "Cargo.toml": "d8820b74f684fedb8d9dfb2fa60f22b65db062b419939a055f93ddb5cc7a3776",
+      "rmcp_dsl.map.json": "0a45ffde954a1bd1158b48ca55ac3d61b8ad4bc45d240934879b2791ab08b702",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "7c011c12493b3ccb23d8ed9e69807a6d43067dd44e2037ac934fa021abc9c84d"
+    }
+  },
+  "examples/pathkit.rbst": {
+    "ir": "6be2c7e5aebed4cf403bb57768cabdcfd152745caf0d5b563c3246745cac7641",
+    "files": {
+      "Cargo.toml": "7f061cb0a742076091dd090df9b4b3e1e85f5bba0ed2db183e01ffe938b9a949",
+      "rmcp_dsl.map.json": "6e7a7cc051d03c36270405fcbffa25348433b3b0f5088abc9dfb59c669da2553",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "5726cc61c4b15a608e088e6112fb1cd21eef844d5afcb0085322bb18819e3735"
+    }
+  },
+  "examples/rootskit.rbst": {
+    "ir": "100d39cae4da580f5f0487af4ea98f4bbfb73c51a800cddab98dbc4d6567e97e",
+    "files": {
+      "Cargo.toml": "956e5aeac7a13e045c13608f6538bbbfb5b4c9f7897ecbbbb8b93622ab3c2cce",
+      "rmcp_dsl.map.json": "f28b97bb40ac852c9d32bd820890e822eeefb163fba563f8a87ee1e1b104cde5",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "0afc4cb515846fcc10e457bb60c8005121223574ff8addb8f2d8238baa4e2485"
+    }
+  },
+  "examples/samplingkit.rbst": {
+    "ir": "e8e2d9c495797c3ff137b3813dadd88f9de0cdbe6304ff676a8dc646b300c99e",
+    "files": {
+      "Cargo.toml": "721d294cf363b716744e371028830d8aed347b34aecfe35cdd207dd0eb596698",
+      "rmcp_dsl.map.json": "ef684373bcfbfd98ea855784872c32bd0b0f22ee342e95250efc449fc632116c",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "4c436f0789e68e6e011252254d971b58293726d4fb71e6230e053da285a897c8"
+    }
+  },
+  "examples/schemakit.rbst": {
+    "ir": "4cf47734f1c91bb965a63e3b6d6bd149d04f685bdf328964fbaa811b5aef58bd",
+    "files": {
+      "Cargo.toml": "01d5ed89340ea5f4b4ef975378569c58d1c67aeb00ddbce3b35bab76d7dedcdd",
+      "rmcp_dsl.map.json": "ea83600dc4fc826f7db3be5247d3bd6b1aca02b1989fea2f47c4c731c89eb664",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "9db2660f5bb5fa5418eeb40910a3d9cd8e1ab733d60b4304694557ffde734ecc"
+    }
+  },
+  "examples/shopkit.rbst": {
+    "ir": "6fb3e5e985878f47a6f76f2999f297734dfa1a070686c71acf807ebcc57458d6",
+    "files": {
+      "Cargo.toml": "0a34e78b814125ab16475e2072e05d79f5b5712de9def508f9aa714664895b58",
+      "rmcp_dsl.map.json": "053771aa60ac52bafeaab4178f03cb74cc7105d0db43a445d8c3317f9c75d435",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "b05e32a66667baf689c01e42dac94f43a5c27164d0586363545f886f96678fbf"
+    }
+  },
+  "examples/statkit.rbst": {
+    "ir": "16fea336507ff1426f655e18ad2ba9bfde8ad576f4da2f843d3bd789135842cb",
+    "files": {
+      "Cargo.toml": "9c1836dbd01871225aeee48daf375672b9ffc95acdb392f9668e5eeea5818a74",
+      "rmcp_dsl.map.json": "ae561c39eed5f236d470f81e57e879f786e5ec01434f1d28d8eb0d4e26d02f25",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "7122e699bb68093b21254d1e7e5fce1725e0d1dc8dcaeb6e8b3f0f869a618152"
+    }
+  },
+  "examples/taskkit.rbst": {
+    "ir": "fcf556d079c8baac2646f36f83331f9d34c49e25bdeef3d30ec66203ca256a4a",
+    "files": {
+      "Cargo.toml": "0ef8122f1020a2d1c098fc89b2ec1ff84e9e55cfd6f20c998e81a3287f8c8fa1",
+      "rmcp_dsl.map.json": "1401cf930f362040628299b07bd0449d00545f2c86f8f9f99294c1250fcd21ce",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "af66152159255d087ce22a4813758e812b21f407470b00441237240a7d147e1d"
+    }
+  },
+  "examples/textkit.rbst": {
+    "ir": "ce949508dc862ef143757d9d55a02593ea2ba3365532ae5c1bc37abbb4de4c56",
+    "files": {
+      "Cargo.toml": "081779444a19582743357da0d26944f3106b79a199c5f541cf389a17e3a08b6e",
+      "rmcp_dsl.map.json": "8b04d11140f2a9a2413e7a59e745d145e65b1bdfcfe296e4c6cf14b63bc8d4a3",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "350c1c9914ee6cd2366cd733dc6ac925d45da5c27ad7a9f9925a18caa93fe296"
+    }
+  },
+  "examples/webkit.rbst": {
+    "ir": "f4fab7aaae7069a8bf2cca632256e4dc6e0c301d5bce581da497296b02fd3f2f",
+    "files": {
+      "Cargo.toml": "d7ff35edb6cc5601497692d57d103b7751fdcf33cfdd89ac8f1e6d3bd821c885",
+      "rmcp_dsl.map.json": "02d2c92cdd5db07cdf1c275bbab32fde2945f5a5028c646027eb87ef24db51f2",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "967fed81d40a00715b494b87a41ade6efe9e1afc0bdc961850f2556eec200016"
+    }
+  },
+  "examples/webpeek.rbst": {
+    "ir": "499e2d267842393d64e6dced7bd9f5d4e8ae4ffa927c1ac98e4cb7755061e0a0",
+    "files": {
+      "Cargo.toml": "bab09346f34f6dfb19fad21a7dcb31f0133f178186f37cfc503631c637f4374c",
+      "rmcp_dsl.map.json": "34a4ebcde9e994d701d84f7fe2af73c1d28e26afba69ac6f80b0c257f4f58567",
+      "rust-toolchain.toml": "dcf45f8fa8ba490fa10af23913eefe029ef908ec66c776b020de0fcfff2799b4",
+      "src/main.rs": "c0c278b419c9abf14790ff3c49f54df926f66b4ce1dee336f2bbfeb56a31e875"
+    }
+  }
+}
+

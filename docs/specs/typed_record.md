@@ -127,7 +127,7 @@ Refusals:
 
 - `test_opaque.rb`: a record with fields; plain opaque unchanged; every refusal row.
 - `test_bindings.rb`: parse of `field`, `T::Array[Row]` returns, `T.nilable(Row)`.
-- A new example `examples/rowkit.rmcp.rb` plus `examples/bindings/html.rb` and a golden `main.rs`;
+- A new example `examples/rowkit.rbst` plus `examples/bindings/html.rb` and a golden `main.rs`;
   `rustc` must accept the `_check_` fns, and a deliberately drifted Rust struct must fail at the `field` line.
 - `test_lsp_hover.rb`, `test_lsp_completion.rb`, `test_lsp_definition.rb`: row field rows above.
 - `test_rbi.rb`: the generated record class.

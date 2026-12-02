@@ -13,7 +13,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 4 beep '{"label":"x"}'
          call 5 link '{"label":"todo"}'
          call 6 embed '{"label":"bob"}'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-300
 
 fail() { echo "FAIL: $1"; exit 1; }

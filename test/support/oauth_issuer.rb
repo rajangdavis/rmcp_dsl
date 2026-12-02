@@ -7,7 +7,6 @@
 require "openssl"
 require "json"
 require "socket"
-require "base64"
 require "fileutils"
 
 port, dir, audience = ARGV
@@ -15,7 +14,7 @@ abort "usage: oauth_issuer.rb PORT TOKEN_DIR AUDIENCE" unless port && dir && aud
 issuer = "http://127.0.0.1:#{port}"
 FileUtils.mkdir_p(dir)
 
-def b64(data) = Base64.urlsafe_encode64(data, padding: false)
+def b64(data) = [data].pack("m0").tr("+/", "-_").delete("=") # urlsafe, unpadded; the base64 gem is no longer a default gem
 
 def int(number) = b64([number.to_s(16).then { |h| h.length.odd? ? "0#{h}" : h }].pack("H*"))
 

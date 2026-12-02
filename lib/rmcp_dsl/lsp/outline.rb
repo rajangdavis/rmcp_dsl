@@ -14,7 +14,7 @@ module RmcpDsl
       STRUCT = 23
 
       SYMBOL_KINDS = {
-        "server" => MODULE, "params" => STRUCT, "output" => INTERFACE, "tool" => FUNCTION, "prompt" => FUNCTION,
+        "mcp" => MODULE, "params" => STRUCT, "output" => INTERFACE, "tool" => FUNCTION, "prompt" => FUNCTION,
         "resource" => CONSTANT, "helper" => FUNCTION, "transport" => CONSTANT, "use_dsl" => FILE
       }.freeze
       WITH_FIELDS = %w[params output].freeze
@@ -27,11 +27,11 @@ module RmcpDsl
           [call, t] if call && SYMBOL_KINDS.key?(call)
         end
         nodes.sort_by! { |_, t| [t[:line], t[:col]] }
-        root = nodes.find { |call, _| call == "server" }
+        root = nodes.find { |call, _| call == "mcp" }
         others = nodes.reject { |pair| pair.equal?(root) }.map { |call, t| symbol(analysis, call, t) }
         return others unless root
 
-        top = symbol(analysis, "server", root[1])
+        top = symbol(analysis, "mcp", root[1])
         top["children"] = others
         [top]
       end
@@ -60,7 +60,7 @@ module RmcpDsl
       def detail(entry, call)
         kw = entry[:keywords] || {}
         case call
-        when "server" then kw["version"].to_s
+        when "mcp" then kw["version"].to_s
         when "tool" then "(#{kw["params"]})#{kw["output"] ? " -> #{kw["output"]}" : ""}"
         when "prompt" then "(#{kw["params"]})"
         when "resource" then kw["uri"].to_s

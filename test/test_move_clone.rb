@@ -17,7 +17,7 @@ class TestMoveClone < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       params :P do
         field :problem, :string
         field :output, :string
@@ -43,7 +43,7 @@ class TestMoveClone < Minitest::Test
 
   def with_source
     Dir.mktmpdir("move-clone") do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, SRC)
       yield file
     end
@@ -67,7 +67,7 @@ class TestMoveClone < Minitest::Test
       out = File.join(File.dirname(file), "out")
       _o, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", file, "-o", out)
       assert status.success?, err
-      _o, err, status = Open3.capture3("cargo", "check", "-q", chdir: out)
+      _o, err, status = Open3.capture3("cargo", "check", "-q", "--locked", chdir: out)
       assert status.success?, "cargo check refused the emitted crate:\n#{err}"
     end
   end

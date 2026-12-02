@@ -11,7 +11,7 @@
 # does that. This file only expresses nesting, keywords and argument types.
 require "fileutils"
 
-require_relative "../lib/rmcp_dsl/schema"
+require_relative "../lib/rmcp_dsl"   # the entry puts the sibling r2r-core on the load path; schema.rb aliases its types
 
 OUT = File.expand_path("../rbi/dsl.rbi", __dir__)
 
@@ -22,6 +22,7 @@ def sorbet_type(kind)
   return "T::Boolean" if kind == :bool
   return "T.any(Integer, Float)" if kind == :num
   return "Integer" if kind == :uint
+  return "T.any(Integer, Symbol)" if kind == :port # a port number, or the i64 setting that holds it
   return "T.any(String, Integer, Float, T::Boolean)" if kind == :lit
   return "T.any(String, Integer, Float, T::Boolean, T::Array[T.any(String, Integer, Float)])" if kind == :default
   return "T::Hash[String, T.untyped]" if kind == :json || kind == :schema
@@ -52,8 +53,7 @@ def method_src(name, sig)
   end
   case sig[:block]
   when :decls
-    # a fragment holds what a server holds, so its block is typed as the server scope
-    sparams << "blk: T.proc.bind(#{scope(name == :fragment ? :server : name)}).void"
+    sparams << "blk: T.proc.bind(#{scope(name == :fragment ? :mcp : name)}).void"
     defs << "&blk"
   when :body
     sparams << "blk: T.untyped"
@@ -86,8 +86,8 @@ lines = [
     lines << "" if i.positive?
     method_src(name, sig).each { |l| lines << "  #{l}" }
   end
-  if ctx == :server
-    # A helper body is typed as the server scope, so it needs rust(:name, args...) too (an async rust_fn is called from a helper).
+  if ctx == :mcp
+    # A helper body is typed as the mcp scope, so it needs rust(:name, args...) too (an async rust_fn is called from a helper).
     lines << "" << "  sig { params(name: Symbol, args: T.untyped).returns(T.untyped) }"
     lines << "  def rust(name, *args); end"
     FILE_CALLS.each { |sig, definition| lines << "" << "  #{sig}" << "  #{definition}" }

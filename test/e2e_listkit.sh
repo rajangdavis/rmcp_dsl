@@ -145,7 +145,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call_meta 250 announce '{"text":"a,b"}' '{"progressToken":11}'
          call_meta 260 slow_count '{"n":500}' '{"progressToken":22}'
          printf '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":260}}\n'
-         sleep 4; } | (cd "$dir" && cargo run -q) )
+         sleep 4; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-200
 
 fail() { echo "FAIL: $1"; exit 1; }
@@ -199,7 +199,7 @@ is 122 "$out" "1000"
 is 123 "$out" "0"
 is 124 "$out" "-7"
 is 125 "$out" "42"
-has 126 "$out" "\"isError\":true"; has 126 "$out" "error: integer overflow at examples/listkit.rmcp.rb"; has 126 "$out" "does not fit in i64"
+has 126 "$out" "\"isError\":true"; has 126 "$out" "error: integer overflow at examples/listkit.rbst"; has 126 "$out" "does not fit in i64"
 is 130 "$out" "example.com/x"
 is 131 "$out" ""
 is 132 "$out" "a"
@@ -212,7 +212,7 @@ is 141 "$out" "1000"
 for id in 142 143 144; do has $id "$out" "\"isError\":true"; has $id "$out" "error: invalid value for Integer()"; done
 is 150 "$out" "ababab"
 is 151 "$out" ""
-has 152 "$out" "\"isError\":true"; has 152 "$out" "error: negative argument at examples/listkit.rmcp.rb"
+has 152 "$out" "\"isError\":true"; has 152 "$out" "error: negative argument at examples/listkit.rbst"
 is 160 "$out" "h-é-y"
 is 161 "$out" ""
 is 170 "$out" "2"

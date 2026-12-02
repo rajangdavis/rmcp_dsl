@@ -1,0 +1,20 @@
+# typed: true
+# httpdiscover: a server that declares `feature :roots` and serves MCP over streamable HTTP. A server-to-client request
+# (here `roots()`) is refused by rmcp on the 2026-07-28 "discover" lifecycle, so test/e2e_httpdiscover.sh uses it to see
+# the refusal come back as an ordinary tool error rather than a hang.
+mcp "httpdiscover", version: "0.1.0" do
+  feature :roots
+
+  params :RootsParams do
+    field :tag, :string, description: "A label to prefix each root in the summary"
+  end
+
+  tool :summarize_roots, params: :RootsParams, description: "Summarize the client's roots", read_only: true, open_world: false do
+    body do |tag|
+      rs = roots()
+      "count=#{rs.length} " + rs.map { |root| "#{tag}:#{root.uri}=#{root.name || "-"}" }.join(", ")
+    end
+  end
+
+  transport :http, port: 18766
+end

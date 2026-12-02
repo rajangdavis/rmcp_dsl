@@ -72,7 +72,7 @@ jobs:
         with:
           workspaces: "."
       - name: every example server, end to end
-        run: make e2e-listkit e2e-notekit e2e-logkit e2e-webkit e2e-guide e2e-formkit e2e-statkit e2e-httpkit e2e-httpauth e2e-httpoauth e2e-lsp e2e-mapkit e2e-jsonkit e2e-taskkit e2e-contentkit e2e-pathkit e2e-livekit e2e-pagekit e2e-configkit e2e-schemakit e2e-apikit e2e-shopkit
+        run: make e2e-listkit e2e-notekit e2e-logkit e2e-webkit e2e-guide e2e-formkit e2e-statkit e2e-httpkit e2e-httpauth e2e-httpoauth e2e-httpdiscover e2e-lsp e2e-mapkit e2e-jsonkit e2e-taskkit e2e-contentkit e2e-pathkit e2e-livekit e2e-pagekit e2e-configkit e2e-schemakit e2e-apikit e2e-shopkit
 
   gem:
     name: Build and smoke-test the gem

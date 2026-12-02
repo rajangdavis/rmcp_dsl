@@ -7,7 +7,7 @@ module RmcpDsl
     #     the params or output declaration
     #   - a helper call, name(args) -> the helper's name in `helper :name`
     #   - the entry in entry(:file, :name) or entry_args(:file, :name, ...) -> its `def` line in that file
-    #   - the path in use_dsl "dsl/x.rmcp.rb" -> that file
+    #   - the path in use_dsl "dsl/x.rbst" -> that file
     # A params, output or helper declared in a use_dsl fragment is found in that file. Anything else, and a name
     # nothing declares, answers nil.
     module Definition

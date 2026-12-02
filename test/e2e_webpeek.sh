@@ -55,7 +55,7 @@ out=$( { printf '%s\n%s\n%s\n' "$init" "$inited" "$list"
          call 24 fetch "$base/big"
          call 25 fetch "$base/slow"
          call 26 head "$base/404"
-         sleep 22; } | (cd "$dir" && cargo run -q) )
+         sleep 22; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-200
 
 printf '%s\n' "$out" | grep -q '"serverInfo":{"name":"webpeek","version":"0.1.0"}' || fail "serverInfo"

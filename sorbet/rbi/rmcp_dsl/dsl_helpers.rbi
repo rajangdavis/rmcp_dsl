@@ -21,6 +21,26 @@ class ServerScope
   def topic_choices(typed); end
 end
 
+class McpScope
+  sig { params(url: String).returns(T::Array[String]) }
+  def checked_addresses(url); end
+
+  sig { params(url: String).returns(String) }
+  def checked_host(url); end
+
+  sig { params(s: String).returns(String) }
+  def decorate(s); end
+
+  sig { params(host: String, port: T.nilable(Integer), scheme: String).returns(String) }
+  def endpoint(host, port, scheme: "http"); end
+
+  sig { params(host: String, port: Integer, addrs: T::Array[String]).returns(String) }
+  def pin_arg(host, port, addrs); end
+
+  sig { params(typed: String).returns(T::Array[String]) }
+  def topic_choices(typed); end
+end
+
 class ToolScope
   sig { params(url: String).returns(T::Array[String]) }
   def checked_addresses(url); end
@@ -80,3 +100,7 @@ class ResourceScope
   sig { params(typed: String).returns(T::Array[String]) }
   def topic_choices(typed); end
 end
+
+class Json::Value; end
+
+class OpenApi::Value; end

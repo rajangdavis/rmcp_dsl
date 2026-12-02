@@ -32,7 +32,7 @@ class TestNilableBindingParams < Minitest::Test
   RB
 
   DSL = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       use_bindings :tally
 
       params :P do
@@ -54,7 +54,7 @@ class TestNilableBindingParams < Minitest::Test
     Dir.mktmpdir("nilable-params") do |dir|
       FileUtils.mkdir_p(File.join(dir, "bindings"))
       File.write(File.join(dir, "bindings", "tally.rb"), binding)
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, DSL)
       RmcpDsl::Notify.reset!
       yield file
@@ -88,7 +88,7 @@ class TestNilableBindingParams < Minitest::Test
       out = File.join(File.dirname(file), "out")
       _o, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", file, "-o", out)
       assert status.success?, err
-      _o, err, status = Open3.capture3("cargo", "check", "-q", chdir: out)
+      _o, err, status = Open3.capture3("cargo", "check", "-q", "--locked", chdir: out)
       assert status.success?, "cargo check refused the emitted crate:\n#{err}"
     end
   end

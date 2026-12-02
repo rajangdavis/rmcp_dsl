@@ -22,7 +22,7 @@ class TestLspBindingBuffer < Minitest::Test
   def uri_for(path) = "file://#{path}"
 
   DSL = <<~RB
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       use_bindings :orphan
       params :P do
         field :s, :string
@@ -69,7 +69,7 @@ class TestLspBindingBuffer < Minitest::Test
     Dir.mktmpdir do |raw|
       dir = File.realpath(raw)
       FileUtils.mkdir_p(File.join(dir, "bindings"))
-      dsl = File.join(dir, "s.rmcp.rb")
+      dsl = File.join(dir, "s.rbst")
       bpath = File.join(dir, "bindings", "orphan.rb")
       File.write(dsl, DSL)
       File.write(bpath, binding("I64", "1")) # on disk go takes an I64, so Orphan.go(s) is wrong
@@ -88,7 +88,7 @@ class TestLspBindingBuffer < Minitest::Test
     Dir.mktmpdir do |raw|
       dir = File.realpath(raw)
       FileUtils.mkdir_p(File.join(dir, "bindings"))
-      dsl = File.join(dir, "s.rmcp.rb")
+      dsl = File.join(dir, "s.rbst")
       bpath = File.join(dir, "bindings", "orphan.rb")
       File.write(dsl, DSL)
       File.write(bpath, binding("I64", "1"))
@@ -115,7 +115,7 @@ class TestLspBindingBuffer < Minitest::Test
     Dir.mktmpdir do |raw|
       dir = File.realpath(raw)
       FileUtils.mkdir_p(File.join(dir, "bindings"))
-      dsl = File.join(dir, "s.rmcp.rb")
+      dsl = File.join(dir, "s.rbst")
       bpath = File.join(dir, "bindings", "orphan.rb")
       File.write(dsl, DSL)
       File.write(bpath, binding("I64", "1"))

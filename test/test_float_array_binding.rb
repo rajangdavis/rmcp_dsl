@@ -28,7 +28,7 @@ class TestFloatArrayBinding < Minitest::Test
   RB
 
   SRC = <<~RB
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       use_bindings :nums
       params :P do
         field :s, :string
@@ -48,7 +48,7 @@ class TestFloatArrayBinding < Minitest::Test
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "bindings"))
       File.write(File.join(dir, "bindings", "nums.rb"), BINDING)
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, SRC)
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "check", file)
       assert status.success?, err

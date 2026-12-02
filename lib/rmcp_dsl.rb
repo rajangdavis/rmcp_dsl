@@ -4,30 +4,21 @@ require "prism"
 require "digest"
 require_relative "rmcp_dsl/version"
 require "json"
+# The sibling r2r-core checkout (the Gemfile's path entry) wins over an installed gem, so a change to it is seen
+# without a reinstall; an installed dialect gem has no sibling and loads the installed r2r-core.
+r2r_core_sibling = File.expand_path("../../r2r-core/lib", __dir__)
+$LOAD_PATH.unshift(r2r_core_sibling) if File.directory?(r2r_core_sibling)
+require "r2r_core"
 
 module RmcpDsl
-  # `suggestions` is the optional list of nearby valid names a "did you mean" hint was built from.
-  class CompileError < StandardError
-    attr_reader :suggestions
+  # The kernel's error (message, suggestions, diagnostics) and its Diag; only the path to show is ours.
+  CompileError = R2rCore::CompileError
 
-    def initialize(msg = nil, suggestions: [])
-      super(msg)
-      @suggestions = suggestions
-    end
-  end
-
-  # Shared diagnostics: every error is "FILE:LINE:COL: message" (col is 1-based).
   module Diag
-    def nodename(node) = node.class.name.split("::").last
+    include R2rCore::Diag
 
-    # `word:` is the misspelt name and `from:` the valid ones: the nearest are appended as "; did you mean
-    # `x`?" and carried in CompileError#suggestions.
-    def bad(node, msg, word: nil, from: nil)
-      loc = node.location
-      near = word && from ? Suggest.nearest_n(word, from) : []
-      msg = "#{msg}; did you mean #{near.map { |n| "`#{n}`" }.join(" or ")}?" unless near.empty?
-      raise CompileError.new("#{RmcpDsl.file_of(node) || @path}:#{loc.start_line}:#{loc.start_column + 1}: #{msg}", suggestions: near)
-    end
+    def diag_file(node) = RmcpDsl.file_of(node) || @path
+    def diag_code = "E-MCP"
   end
 
   # The file each parse came from, for the files `use_dsl` splices in. A Prism node knows its parse's Source
@@ -63,23 +54,31 @@ module RmcpDsl
   def self.short_digest(text) = Digest::SHA256.hexdigest(text)[0, 12]
 end
 
-require_relative "rmcp_dsl/suggest"
+module RmcpDsl
+  # The plain shared modules are aliased; the host-bound ones are installed below, where each is first needed.
+  Suggest = R2rCore::Suggest
+  RegexTranslate = R2rCore::RegexTranslate
+  CompositeTypes = R2rCore::CompositeTypes
+end
 require_relative "rmcp_dsl/docs"
 require_relative "rmcp_dsl/features"
 require_relative "rmcp_dsl/schema"
-require_relative "rmcp_dsl/notify"
-require_relative "rmcp_dsl/regex_translate"
-require_relative "rmcp_dsl/bindings"
-require_relative "rmcp_dsl/composite_types"
-require_relative "rmcp_dsl/type_names"
-require_relative "rmcp_dsl/json_literal"
+R2rCore.install(RmcpDsl, :notify, prefix: "RMCP_DSL")
+R2rCore.install(RmcpDsl, :bindings)
+require_relative "rmcp_dsl/body_builtins" # its TYPE_NAMES are part of the type-name table installed next
+R2rCore.install(RmcpDsl, :type_names, scalars: RmcpDsl::BodyBuiltins::TYPE_NAMES)
+R2rCore.install(RmcpDsl, :json_literal)
 require_relative "rmcp_dsl/python_sig"
-require_relative "rmcp_dsl/body"
+require_relative "rmcp_dsl/body_surface"
 
 require_relative "rmcp_dsl/openapi"
+R2rCore.install(RmcpDsl, :reader_common)
 require_relative "rmcp_dsl/reader"
 require_relative "rmcp_dsl/emit"
+R2rCore.install(RmcpDsl, :lockfile)
+R2rCore.install(RmcpDsl, :cargo_build, name: "rmcp_dsl")
 require_relative "rmcp_dsl/cargo_build"
+require_relative "rmcp_dsl/build"
 require_relative "rmcp_dsl/skill"
-require_relative "rmcp_dsl/rbi"
+R2rCore.install(RmcpDsl, :rbi)
 require_relative "rmcp_dsl/lsp"

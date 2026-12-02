@@ -49,7 +49,7 @@ module RmcpDsl
 
       TOOL_FLAGS = %w[read_only destructive idempotent open_world].freeze
       # The keywords worth showing for a call that has no summary of its own.
-      SHOWN_KEYWORDS = { "resource" => %w[uri], "server" => %w[version] }.freeze
+      SHOWN_KEYWORDS = { "resource" => %w[uri], "mcp" => %w[version] }.freeze
 
       # Hover for a DSL call (`tool`, `params`, ...): from its call-name token or its name token, a summary and the
       # call's documentation; from a keyword label on the call's own lines (not in a nested block), that keyword's

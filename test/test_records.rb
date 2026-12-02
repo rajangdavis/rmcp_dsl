@@ -30,7 +30,7 @@ class TestRecords < Minitest::Test
         File.write(path, text.sub(from, to))
       end
       RmcpDsl::Notify.reset!
-      yield File.join(dir, "rowkit.rmcp.rb"), dir
+      yield File.join(dir, "rowkit.rbst"), dir
     end
   end
 
@@ -59,14 +59,14 @@ class TestRecords < Minitest::Test
 
   def test_a_plain_opaque_type_still_has_nothing_to_read
     fields = "    field :text, String\n    field :href, T.nilable(String)\n    field :rank, I64\n"
-    msg = refused([["bindings/rows.rb", fields, ""], ["rowkit.rmcp.rb", 'rows.first&.href || "none"', '"none"']])
+    msg = refused([["bindings/rows.rb", fields, ""], ["rowkit.rbst", 'rows.first&.href || "none"', '"none"']])
     assert_match(/Rows::Row is an opaque value with no methods of its own \(not `text`\)/, msg)
   end
 
   def test_reads_are_checked
-    msg = refused([["rowkit.rmcp.rb", "r.text", "r.txt"]])
+    msg = refused([["rowkit.rbst", "r.text", "r.txt"]])
     assert_match(/Rows::Row has no field `txt` \(its fields: text, href, rank\); did you mean `text`/, msg)
-    msg = refused([["rowkit.rmcp.rb", "rows.first&.href", "rows.first.href"]])
+    msg = refused([["rowkit.rbst", "rows.first&.href", "rows.first.href"]])
     assert_match(/may be nil, so read its fields with `&\.`/, msg)
   end
 
@@ -77,7 +77,7 @@ class TestRecords < Minitest::Test
     assert_match(/a record cannot hold another binding type/, refused([[rows, "field :rank, I64", "field :rank, Row"]]))
     assert_match(/field belongs inside `class Name < RmcpDsl::Opaque`/,
                  refused([[rows, "  sig { params(count: I64)", "  field :x, String\n\n  sig { params(count: I64)"]]))
-    assert_match(/binding Rows has no type `Rw`.*did you mean `Row`/, refused([["rowkit.rmcp.rb", "list(Rows::Row)", "list(Rows::Rw)"]]))
+    assert_match(/binding Rows has no type `Rw`.*did you mean `Row`/, refused([["rowkit.rbst", "list(Rows::Row)", "list(Rows::Rw)"]]))
     assert_match(/cannot be a field: its binding does not say `wire: true`/, refused([[rows, "wire: true", "wire: false"]]))
   end
 

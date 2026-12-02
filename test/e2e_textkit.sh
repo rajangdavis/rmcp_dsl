@@ -1,7 +1,7 @@
 #!/bin/sh
 # L5 end to end for the textkit server (slug, word_count, redact_digits).
 # usage: sh test/e2e_textkit.sh [CRATE_DIR]      (default /tmp/textkit-out)
-# Build the crate first:  ruby exe/rmcp_dsl examples/textkit.rmcp.rb -o /tmp/textkit-out
+# Build the crate first:  ruby exe/rmcp_dsl examples/textkit.rbst -o /tmp/textkit-out
 set -eu
 dir=${1:-/tmp/textkit-out}
 init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}'
@@ -23,7 +23,7 @@ out=$( { printf '%s\n%s\n%s\n' "$init" "$inited" "$list"
          call 9 title_case '"the quick  brown\tfox"'
          call 10 title_case '""'
          call 11 title_case '"éCOLE normale"'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out"
 
 fail() { echo "FAIL: $1"; exit 1; }

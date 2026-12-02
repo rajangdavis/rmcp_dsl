@@ -29,7 +29,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 18 "{\"email\":\"a@b.co\",\"tags\":[\"x\"],\"scores\":[1],$addr,\"offices\":[]}"
          call 19 "{\"email\":\"a@b.co\",\"tags\":[\"x\"],\"scores\":[1],$addr,\"offices\":[{\"city\":\"A\",\"zip\":\"1\"},{\"city\":\"B\",\"zip\":\"2\"},{\"city\":\"C\",\"zip\":\"3\"},{\"city\":\"D\",\"zip\":\"4\"}]}"
          sum 20 "{\"offices\":[{\"city\":\"Reno\",\"zip\":\"89501\"},{\"city\":\"Boise\",\"zip\":\"83701\"}]}"
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-240
 
 fail() { echo "FAIL: $1"; exit 1; }

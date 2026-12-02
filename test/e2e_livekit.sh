@@ -27,7 +27,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          sleep 1
          call 8 edit '{"id":"7"}'
          call 9 edit '{"id":"x"}'
-         sleep 2; } | (cd "$dir" && cargo run -q) )
+         sleep 2; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-260
 has 1 "$out" '"resources":{"subscribe":true,"listChanged":true}'
 has 2 "$out" '"result":{}'
@@ -50,7 +50,7 @@ out=$( { printf '{"jsonrpc":"2.0","id":1,"method":"subscriptions/listen","params
          call26 3 edit '{"id":"8"}'
          sleep 1
          call26 4 add '{"id":"9"}'
-         sleep 2; } | (cd "$dir" && cargo run -q) )
+         sleep 2; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-300
 # the acknowledgement comes first and names what the server agreed to: the unknown uri is dropped
 printf '%s\n' "$out" | grep -F 'notifications/subscriptions/acknowledged' | grep -qF '"resourceSubscriptions":["livekit://notes/7"]' || fail "the acknowledgement keeps only the known uri"

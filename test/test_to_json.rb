@@ -14,7 +14,7 @@ class TestToJson < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~RB
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       params :P do
         field :s, :string
       end
@@ -32,7 +32,7 @@ class TestToJson < Minitest::Test
 
   def test_to_json_serializes_a_map_and_is_fallible
     Dir.mktmpdir do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, SRC)
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "check", file)
       assert status.success?, err

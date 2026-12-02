@@ -94,4 +94,4 @@ this is fixed in the template, not refused by the DSL.
 A body calls them as `rust(:name, args)`. Subprocess arguments are separate argv entries or stdin, never
 spliced into shell text. The server runs the program with a 10 s timeout, a 1 MB output cap and only `PATH`
 in its environment. There is no sandbox. Every use prints a notice (`N-RUST-INJECTED`, `N-EXEC-INJECTED`)
-so you can see how much of a server is not Ruby. See `examples/injected.rmcp.rb`, `hooked.rmcp.rb`, `exec.rmcp.rb`.
+so you can see how much of a server is not Ruby. See `examples/injected.rbst`, `hooked.rbst`, `exec.rbst`.

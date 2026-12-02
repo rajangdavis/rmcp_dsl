@@ -7,7 +7,7 @@ _See also: [README](../README.md)._
 ## How to declare a server
 
 ```ruby
-server "notekit", version: "0.1.0", instructions: "Search with `search`; delete with `delete_note`." do
+mcp "notekit", version: "0.1.0", instructions: "Search with `search`; delete with `delete_note`." do
   params :SearchParams do
     field :query, :string, description: "Words to look for", min_length: 1, max_length: 40
     field :limit, :i32, optional: true, min: 1, max: 50
@@ -55,14 +55,14 @@ end
   The DSL holds a value of it (`doc = Json.parse(text) || raise("not JSON")`), passes it to that binding's functions
   and may return it; it cannot look inside. `field :doc, Json::Value` makes it a tool field or result field,
   which needs `wire: true` (the Rust type is serde Serialize and Deserialize and schemars JsonSchema); without it a
-  value lives only in bodies. See `examples/jsonkit.rmcp.rb`.
+  value lives only in bodies. See `examples/jsonkit.rbst`.
 - **Settings** are values the server reads from its environment when it starts:
   `setting :base_url, env: "API_URL", default: "https://api.example.com"`, `setting :token, env: "API_TOKEN", secret: true`
   (also `optional: true` and `description:`). A body reads one with `setting(:token)`. A required setting that is missing or
   empty stops the server at startup with a message that names the variable (never its value). A **secret** can only
   be passed to a binding or `rust_fn` function: the compiler refuses to put it in text, return it or compare it, so a body
   cannot leak it. `examples/bindings/http.rb` is an HTTP client binding (`Http.get`, `get_bearer`, `get_with_header`,
-  `post_json_bearer`; the body of a 2xx answer, or nil) built for this: see `examples/apikit.rmcp.rb`.
+  `post_json_bearer`; the body of a 2xx answer, or nil) built for this: see `examples/apikit.rbst`.
 - **`input_schema:`** on a tool replaces the JSON Schema made from the fields with one written out as a literal. The
   compiler checks it against the fields (a property of a matching type for each, none for anything else, and `required`
   lists exactly the fields the server needs), so it cannot promise an argument shape the server does not accept.
@@ -124,16 +124,16 @@ end
   Ruby-compiled binding may not (the call is refused with the reason), and `async: true` on `cmd_fn`/`script_fn`
   is refused because a subprocess is blocking. It is refused on a `helper` too: a helper is async exactly when
   its body calls an async function, so the caller does not write it.
-- **Splitting a server into files.** `use_dsl "dsl/tools.rmcp.rb"` inside `server` reads a fragment, a file whose
-  one top-level call is `fragment do ... end`, and treats its declarations as if they were written at that line,
-  so declaration order (and the helper rule above) runs across files. A fragment holds what `server` holds except
+- **Splitting a server into files.** `use_dsl "dsl/tools.rbst"` inside `mcp` reads a fragment, a file whose
+  one top-level call is `fragment dsl: :mcp do ... end`, and treats its declarations as if they were written at that line,
+  so declaration order (and the helper rule above) runs across files. A fragment holds what a server file's `mcp` holds except
   `transport`, and may `use_dsl` another. Paths are relative to the file that says `use_dsl`, as are a
   fragment's `file`, `rust_file` and `openapi` paths, and stay inside the server file's folder; no file is
   included twice. An error names the fragment's own file and line, and so does a rustc error mapped back from
   a tool it declares. Build the server file, not a fragment (`docs/specs/use_dsl.md`).
 
-`examples/notekit.rmcp.rb` and `make e2e-notekit` cover most of this; `examples/formkit.rmcp.rb` covers lists, nested
-objects, defaults and formats; `examples/guide.rmcp.rb` is a server with no tools, only a prompt and a resource.
+`examples/notekit.rbst` and `make e2e-notekit` cover most of this; `examples/formkit.rbst` covers lists, nested
+objects, defaults and formats; `examples/guide.rbst` is a server with no tools, only a prompt and a resource.
 
 ## Tools from an OpenAPI document
 
@@ -142,7 +142,7 @@ compiled and makes one tool per operation. The path is relative to the DSL file 
 beside it:
 
 ```ruby
-server "shopkit", version: "0.1.0" do
+mcp "shopkit", version: "0.1.0" do
   setting :shop_url, env: "SHOPKIT_URL", description: "the shop API's address"
   setting :shop_key, env: "SHOPKIT_KEY", secret: true, description: "the shop API's key"
 
@@ -175,4 +175,4 @@ end
 - JSON bodies only, `#/components/schemas/Name` references only, and each parameter's default
   style only (path and header `simple`, query `form`); anything else is a compile error that names
   the operation. `N-OPENAPI` names the tools that were made and `W-OPENAPI-AUTH` warns when secured
-  operations have no `auth_setting:`. See `examples/shopkit.rmcp.rb` and `make e2e-shopkit`.
+  operations have no `auth_setting:`. See `examples/shopkit.rbst` and `make e2e-shopkit`.

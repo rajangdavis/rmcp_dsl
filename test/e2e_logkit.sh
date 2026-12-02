@@ -13,7 +13,7 @@ call() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name"
 out=$( { printf '%s\n%s\n%s\n' "$init" "$inited" "$setlevel"
          call 10 log_info '{"message":"hello"}'
          call 11 log_warning '{"message":"careful"}'
-         sleep 2; } | (cd "$dir" && cargo run -q) )
+         sleep 2; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-220
 
 fail() { echo "FAIL: $1"; exit 1; }
@@ -47,7 +47,7 @@ def rpc(id, method, params)
   { "jsonrpc" => "2.0", "id" => id, "method" => method, "params" => params }
 end
 
-Open3.popen2("cargo", "run", "-q", chdir: dir) do |stdin, stdout, wait|
+Open3.popen2("cargo", "run", "-q", "--locked", chdir: dir) do |stdin, stdout, wait|
   seen = []
   send_line = lambda do |hash|
     stdin.puts(JSON.generate(hash))

@@ -16,7 +16,7 @@ class TestUnloadedBinding < Minitest::Test
 
   def server(*decls)
     <<~RB
-      server "s", version: "0.1.0" do
+      mcp "s", version: "0.1.0" do
       #{decls.map { |d| "  #{d}" }.join("\n")}
         params :P do
           field :s, :string
@@ -59,9 +59,9 @@ class TestUnloadedBinding < Minitest::Test
 
   def test_an_unloaded_binding_warns
     Dir.mktmpdir do |dir|
-      write(dir, "s.rmcp.rb", server)
+      write(dir, "s.rbst", server)
       write(dir, "bindings/orphan.rb", BINDING)
-      _out, err, status = check(dir, "s.rmcp.rb")
+      _out, err, status = check(dir, "s.rbst")
       assert status.success?, err
       assert_includes err, "warning W-BINDING-UNLOADED"
       assert_includes err, "bindings/orphan.rb"
@@ -70,10 +70,10 @@ class TestUnloadedBinding < Minitest::Test
 
   def test_a_sibling_server_that_names_it_is_enough
     Dir.mktmpdir do |dir|
-      write(dir, "a.rmcp.rb", server)
-      write(dir, "b.rmcp.rb", server("use_bindings :orphan"))
+      write(dir, "a.rbst", server)
+      write(dir, "b.rbst", server("use_bindings :orphan"))
       write(dir, "bindings/orphan.rb", BINDING)
-      _out, err, status = check(dir, "a.rmcp.rb")
+      _out, err, status = check(dir, "a.rbst")
       assert status.success?, err
       refute_includes err, "W-BINDING-UNLOADED"
     end

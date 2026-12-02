@@ -10,7 +10,7 @@ require "rmcp_dsl"
 class TestVersions < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
 
-  def ir(src = "examples/listkit.rmcp.rb") = RmcpDsl.read(File.join(ROOT, src))
+  def ir(src = "examples/listkit.rbst") = RmcpDsl.read(File.join(ROOT, src))
 
   def test_the_generated_cargo_toml_pins_rmcp_exactly
     toml = RmcpDsl::Emit.files(ir, "listkit.rb")["Cargo.toml"]

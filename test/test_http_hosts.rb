@@ -14,7 +14,7 @@ class TestHttpHosts < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~RB
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       params :P do
         field :s, :string
       end
@@ -33,7 +33,7 @@ class TestHttpHosts < Minitest::Test
 
   def test_bind_and_allowed_hosts_reach_the_generated_main
     Dir.mktmpdir do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, SRC)
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "check", file)
       assert status.success?, err

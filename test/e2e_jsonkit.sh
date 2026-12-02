@@ -21,7 +21,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 11 total "{\"doc\":$doc,\"path\":\"/s\"}"
          call 12 pick '{"path":"/a"}'
          call 13 pick '{"doc":null,"path":""}'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-260
 
 fail() { echo "FAIL: $1"; exit 1; }

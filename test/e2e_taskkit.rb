@@ -15,7 +15,7 @@ def check(cond, msg) = cond || fail!(msg)
 
 class Client
   def initialize(extensions)
-    @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", chdir: DIR)
+    @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", "--locked", chdir: DIR)
     @next = 1
     caps = extensions ? { "extensions" => { "io.modelcontextprotocol/tasks" => {} } } : {}
     @init = request("initialize", { "protocolVersion" => "2025-11-25", "capabilities" => caps, "clientInfo" => { "name" => "e2e", "version" => "0" } })

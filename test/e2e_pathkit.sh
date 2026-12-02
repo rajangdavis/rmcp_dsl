@@ -21,7 +21,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          read_uri 12 'pathkit://search?limit=3&other=1'
          read_uri 13 'pathkit://search?q=a&q=b'
          read_uri 14 'pathkit://search?q=%zz'
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-260
 
 fail() { echo "FAIL: $1"; exit 1; }

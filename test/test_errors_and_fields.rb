@@ -19,7 +19,7 @@ class TestErrorsAndFields < Minitest::Test
   end
 
   RAISING = <<~'RB'
-    server "demo", version: "0.1.0" do
+    mcp "demo", version: "0.1.0" do
       params :P do
         field :text, :string, description: "The \"text\" to check"
         field :other, :string
@@ -42,7 +42,7 @@ class TestErrorsAndFields < Minitest::Test
   RB
 
   PLAIN = <<~'RB'
-    server "plain", version: "0.1.0" do
+    mcp "plain", version: "0.1.0" do
       params :P do
         field :text, :string
       end
@@ -72,10 +72,10 @@ class TestErrorsAndFields < Minitest::Test
     assert_includes rs, "Err(e) => CallToolResult::error(vec![ContentBlock::text(e)])"
   end
 
-  # rustc warns about `{ (if ...) }`; generated code must stay warning-free (SPEC.md, DESIGN.md).
+  # rustc warns about `{ (if ...) }`; generated code must stay warning-free (see DESIGN.md).
   def test_parenthesized_arms_get_no_redundant_parentheses
     rs = main_rs(<<~'RB')
-      server "parens", version: "0.1.0" do
+      mcp "parens", version: "0.1.0" do
         params :P do
           field :text, :string
         end
@@ -98,7 +98,7 @@ class TestErrorsAndFields < Minitest::Test
   # expression, so they are redundant there and rustc warns (unused_parens).
   def test_a_negative_default_gets_no_redundant_parentheses
     rs = main_rs(<<~'RB')
-      server "neg", version: "0.1.0" do
+      mcp "neg", version: "0.1.0" do
         params :P do
           field :text, :string
         end
@@ -125,7 +125,7 @@ class TestErrorsAndFields < Minitest::Test
 
   def test_checked_arithmetic_also_returns_error_results
     rs = main_rs(<<~'RB')
-      server "calc", version: "0.1.0" do
+      mcp "calc", version: "0.1.0" do
         params :P do
           field :a, :i32
           field :b, :i32

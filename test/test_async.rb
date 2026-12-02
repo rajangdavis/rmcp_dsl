@@ -16,19 +16,19 @@ class TestAsync < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
 
   # The sync-only fixture; see test_sync_helper_is_byte_identical below.
-  SYNC_FIXTURE = "test/golden/sync_golden.rmcp.rb"
+  SYNC_FIXTURE = "test/golden/sync_golden.rbst"
 
   # Sync-only sources whose emitted Rust must not change: they never await, so the inference and
   # closure changes must leave them byte for byte alone. The hashes are of src/main.rs.
   GOLDEN = {
-    "test/golden/sync_golden.rmcp.rb" => "f4c6d3a1cb3c5dc8b58c3af80439aa8a75ec76d945d693a6e774d5fdcf25862c",
-    "examples/add.rmcp.rb" => "d686b31f74bb555529f79ba5f5bc62248cbd7f174c0ca4dc1e89cee1b0e41072"
+    "test/golden/sync_golden.rbst" => "ebab69bc3d00aa576a7125b91c0e19454732b199ef73074a0a688f189deda5d4",
+    "examples/add.rbst" => "340430785a8543acb00d31b8ec9bf2e37a4b8c7728959b1c95c9c22f1eba9ace"
   }.freeze
 
   # A tool calls `bump`, an async helper; `bump` calls the injected async rust_fn `fetch`. Async is
   # inferred, so neither `bump` nor the tool declares it.
   ASYNC_SOURCE = <<~'RB'
-    server "async", version: "0.1.0" do
+    mcp "async", version: "0.1.0" do
       rust_item <<~'RS'
         async fn fetch(x: i64) -> i64 {
             std::future::ready(()).await;
@@ -68,7 +68,7 @@ class TestAsync < Minitest::Test
         FileUtils.mkdir_p(File.join(dir, "bindings"))
         bindings.each { |name, body| File.write(File.join(dir, "bindings", "#{name}.rb"), body) }
       end
-      path = File.join(dir, "async.rmcp.rb")
+      path = File.join(dir, "async.rbst")
       File.write(path, source)
       RmcpDsl::Notify.reset!
       return RmcpDsl::Emit.files(RmcpDsl.read(path), path)["src/main.rs"]
@@ -81,13 +81,11 @@ class TestAsync < Minitest::Test
     assert_includes main, "fn helper_wrap(s: String) -> String {\n    format!(\"[{}]\", s)\n}"
   end
 
-  # Each sync-only source must emit src/main.rs byte for byte as pinned below: the async inference and
-  # closure work must not change any sync codegen. Gated on GOLDEN: ruby-tests runs on the projected
-  # tree (live buffers, proposals included), so the digest moves with every unsaved edit. Run with
-  # GOLDEN=1 on the saved tree only, and re-pin only from such a run, deliberately, when the emitter's
-  # sync output genuinely changes. Every mismatch is reported, not just the first.
+  # Each static sync-only fixture must emit src/main.rs byte for byte as pinned above: these pinned
+  # digests run unconditionally on `make test-ruby` so sync codegen drift is caught immediately.
+  # Re-pin deliberately only when the emitter's sync output genuinely changes. Every mismatch is
+  # reported, not just the first.
   def test_golden_hashes_match_the_emitted_rust
-    skip "set GOLDEN=1 on the saved tree to check the pinned digests" unless ENV["GOLDEN"]
     mismatches = GOLDEN.filter_map do |path, sha|
       actual = Digest::SHA256.hexdigest(emit(path))
       "#{path}: expected #{sha}, got #{actual}" unless actual == sha
@@ -99,7 +97,7 @@ class TestAsync < Minitest::Test
   # a sync rust_fn call is not awaited, a sync resource body is still `fn resource_`, and a fallible
   # sync body still uses the sync closure.
   def test_sync_paths_stay_synchronous
-    main = emit("test/golden/sync_golden.rmcp.rb")
+    main = emit("test/golden/sync_golden.rbst")
     assert_includes main, "fn helper_wrap("
     refute_includes main, "async fn helper_wrap("
     assert_includes main, "shout(&text)"
@@ -141,7 +139,7 @@ class TestAsync < Minitest::Test
       RB
     }
     source = <<~RB
-      server "b", version: "0.1.0" do
+      mcp "b", version: "0.1.0" do
         use_bindings :ticker
         params :S do
           field :s, :string
@@ -163,7 +161,7 @@ class TestAsync < Minitest::Test
   # the async cycle guard (which would need Box::pin) is unreachable from a well-formed file.
   def test_a_forward_helper_call_is_refused_before_a_cycle_can_form
     source = <<~RB
-      server "f", version: "0.1.0" do
+      mcp "f", version: "0.1.0" do
         params :S do
           field :s, :string
         end
@@ -201,7 +199,7 @@ class TestAsync < Minitest::Test
   # awaited inline rather than boxed.
   def test_an_async_call_in_a_list_map_is_awaited_inside_the_loop
     source = <<~RB
-      server "listmap", version: "0.1.0" do
+      mcp "listmap", version: "0.1.0" do
         rust_item <<~'RS'
           async fn fetch(x: i64) -> i64 {
               std::future::ready(()).await;
@@ -232,7 +230,7 @@ class TestAsync < Minitest::Test
 
   def test_hover_shows_an_async_helper_and_why
     Dir.mktmpdir("async") do |dir|
-      path = File.join(dir, "async.rmcp.rb")
+      path = File.join(dir, "async.rbst")
       File.write(path, ASYNC_SOURCE)
       analysis = RmcpDsl::Lsp::Analysis.new(path, ASYNC_SOURCE)
       line = ASYNC_SOURCE.lines.index { |l| l.include?("helper :bump") }

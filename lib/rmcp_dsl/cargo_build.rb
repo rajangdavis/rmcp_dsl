@@ -1,65 +1,46 @@
 # frozen_string_literal: true
 
-require "json"
-require "open3"
-
+# What rmcp_dsl adds to the shared CargoBuild (r2r-core host/cargo_build.rb, installed in rmcp_dsl.rb): the vetted
+# lock pin and the auditable release build. The run, the map and the diagnostics are the shared ones.
 module RmcpDsl
-  # cargo build, with rustc's diagnostics in the generated src/main.rs translated to the DSL
-  # line that produced them. Emit writes the line ranges next to Cargo.toml (MAP).
-  # Granularity is one DSL declaration (a tool, a params block, a subprocess); code the
-  # compiler wrote on its own, and injected Rust files, keep rustc's own location.
   module CargoBuild
-    MAP = "rmcp_dsl.map.json"
-
     module_function
 
-    # Returns true when cargo succeeds. Diagnostics go to `io`; cargo's own progress lines
-    # (Compiling, Finished) are cargo's stderr and pass through untouched.
-    def run(out, release: false, io: $stderr)
-      map = load_map(out)
-      argv = ["cargo", "build", "--message-format=json", *("--release" if release)]
-      io.puts "rmcp_dsl: #{argv.join(' ')} (in #{out})"
-      status = nil
-      Open3.popen2(*argv, chdir: out) do |_stdin, stdout, wait|
-        stdout.each_line { |line| report(line, map, io) }
-        status = wait.value
+    # Pins the crate written to `dir` to the vetted lock and returns the flags every cargo call in it takes:
+    # --locked, so a build uses exactly the versions this rmcp_dsl was tested and audited with. An app with
+    # local path crates can point RMCP_DSL_LOCK at its own vetted/Cargo.lock (leaving rmcp_dsl's base lock
+    # untouched); otherwise a server whose crates the vetted set lacks is not pinned and prints a warning.
+    def pin(ir, dir, io: $stderr)
+      custom = ENV["RMCP_DSL_LOCK"]
+      if custom && !custom.empty?
+        lock = File.expand_path(custom)
+        unless File.exist?(lock)
+          raise CompileError.new(m = "rmcp_dsl: RMCP_DSL_LOCK points at #{lock}, which does not exist; run make vet-lock first",
+                                 diagnostics: [R2rCore::Diagnostic.new(message: m, code: "E-LOCK")])
+        end
+        Lockfile.pin(dir, lock)
+        return ["--locked"]
       end
-      status.success?
-    rescue Errno::ENOENT
-      raise CompileError, "rmcp_dsl: cargo not found on PATH"
-    end
-
-    def load_map(out)
-      path = File.join(out, MAP)
-      File.exist?(path) ? JSON.parse(File.read(path)) : { "source" => nil, "ranges" => [] }
-    end
-
-    # One line of cargo's JSON stream. Only compiler messages are shown.
-    def report(line, map, io)
-      msg = JSON.parse(line)
-      return unless msg["reason"] == "compiler-message"
-
-      m = msg["message"]
-      span = Array(m["spans"]).find { |s| s["is_primary"] }
-      hit = span && span["file_name"] == "src/main.rs" && locate(map, span["line_start"])
-      if hit
-        io.puts "#{hit['dsl_file'] || map['source']}:#{hit['dsl_line']}: #{m['level']}: #{m['message']} " \
-                "(in #{hit['what']}; generated src/main.rs:#{span['line_start']})#{move_hint(m)}"
+      if Emit.pinned?(ir)
+        Lockfile.pin(dir, Emit::VETTED_LOCK)
+        return ["--locked"]
       end
-      io.puts m["rendered"] if m["rendered"]
-    rescue JSON::ParserError
-      io.puts line
+
+      names = ir["crates"].reject { |c| Emit.vetted?(c) }.map { |c| c["name"] }
+      io.puts "rmcp_dsl: rust_crate #{names.join(', ')} is outside the vetted dependency set, " \
+              "so dependencies are not pinned and cargo runs without --locked"
+      []
     end
 
-    # A moved-value error (rustc E0382) is move semantics the DSL makes easy to hit: `x || default`
-    # moves x, so reading x again on another path fails. Name the fix, since rustc's own help is
-    # buried in the rendered text below.
-    def move_hint(m)
-      return "" unless m.dig("code", "code") == "E0382"
+    # A release build is the one that gets deployed, so it goes through cargo auditable: the binary carries its
+    # dependency list and `cargo audit bin` can check it later, away from this source.
+    def subcommand(name, release)
+      return [name] unless release && name == "build"
+      unless IO.popen(%w[cargo --list], &:read).match?(/^\s+auditable\b/)
+        raise CompileError, "rmcp_dsl: --release builds with cargo auditable; install it: cargo install cargo-auditable --locked"
+      end
 
-      "; a value is moved on one path and read on another: make both branches yield the same non-nil value, or clone it before the move"
+      %w[auditable build]
     end
-
-    def locate(map, line) = map["ranges"].find { |r| r["from"] <= line && line <= r["to"] }
   end
 end

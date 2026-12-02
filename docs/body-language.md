@@ -121,7 +121,7 @@ helper that cannot fail compiles to a plain function. A helper that nothing call
 know names declared in the DSL, so `rmcp_dsl rbi FILE...` writes their signatures to
 `sorbet/rbi/rmcp_dsl/dsl_helpers.rbi` (`make rbi-helpers`; `make check` fails if it is stale) and files that
 call helpers stay `# typed: true`. Two files declaring one helper with different types are refused. The
-compiler checks every call regardless. `examples/webkit.rmcp.rb` uses four.
+compiler checks every call regardless. `examples/webkit.rbst` uses four.
 
 **Helper rules.** A helper cannot read a setting. `setting(:x)` works only in a tool, prompt or resource body, so a helper that needs one takes it as an argument. In a body, block parameters are the params field names exactly, with no aliasing: `|image_ref|` must name a field. A local must be snake_case and may not be a Rust keyword, such as `ref` or `type`.
 

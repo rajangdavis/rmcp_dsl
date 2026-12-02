@@ -16,7 +16,7 @@ class TestTypedSettings < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       setting :port, env: "S_PORT", type: :i64, default: 8080
       setting :verbose, env: "S_VERBOSE", type: :bool
       setting :ratio, env: "S_RATIO", type: :f64, optional: true
@@ -38,7 +38,7 @@ class TestTypedSettings < Minitest::Test
 
   def with_source(source)
     Dir.mktmpdir("typed-settings") do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, source)
       RmcpDsl::Notify.reset!
       yield file
@@ -54,9 +54,12 @@ class TestTypedSettings < Minitest::Test
       assert_includes main, "    verbose: bool,"
       assert_includes main, "    ratio: Option<f64>,"
       assert_includes main, "    name: String,"
-      assert_includes main, "parse_setting::<i64>(\"S_PORT\", port_raw, \"an integer\", &mut problems).unwrap_or(8080);"
+      assert_includes main, "parse_setting::<i64>(\"S_PORT\", port_raw, \"an integer\","
+      assert_includes main, "--> s.rbst:2"
+      assert_includes main, "= fix: S_PORT=8080"
       assert_includes main, "fn parse_setting<T: std::str::FromStr>"
-      assert_includes main, "missing.push(\"  S_VERBOSE  (verbose)\")"
+      assert_includes main, "missing.push(\"  S_VERBOSE  (verbose)\\n"
+      assert_includes main, "= fix: S_VERBOSE=true"
     end
   end
 
@@ -86,7 +89,7 @@ class TestTypedSettings < Minitest::Test
       out = File.join(File.dirname(file), "out")
       _o, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", file, "-o", out)
       assert status.success?, err
-      _o, err, status = Open3.capture3("cargo", "check", "-q", chdir: out)
+      _o, err, status = Open3.capture3("cargo", "check", "-q", "--locked", chdir: out)
       assert status.success?, "cargo check refused the emitted crate:\n#{err}"
     end
   end

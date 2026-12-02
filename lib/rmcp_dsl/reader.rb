@@ -5,10 +5,15 @@ module RmcpDsl
   # Deny by default: anything that is not a CallNode matching SIG is an error.
   class Reader
     include Diag
+    include ReaderCommon
+
+    attr_reader :verbs
 
     def initialize(path, types: nil)
       @path = path
       @regexes = []
+      @verbs = [] # every R2rCore::Verb declared, in declaration order
+      @q = R2rCore::Verbs::Queue.new # two-pass: bodies and lowering-order ids wait here until every declaration is read
       @types = types # a TypeNames::Collector when `check --types` asks for the inferred types
       @flags = types ? { "types" => types } : {}
       @bindings = {}         # use_bindings name => BindingFile
@@ -39,17 +44,19 @@ module RmcpDsl
       return "" unless src.lines.first(err.location.start_line - 1).any? { |l| l.match?(HEREDOC_OPENER) }
 
       "; a block's `do` goes at the end of the line that opens the heredoc, as in " \
-        "`server \"x\", version: \"0.1.0\", instructions: <<~TXT do`, with the heredoc's text and its terminator on the lines after it"
+        "`mcp \"x\", version: \"0.1.0\", instructions: <<~TXT do`, with the heredoc's text and its terminator on the lines after it"
     end
 
+    # Two-pass: every declaration is read first and the bodies are lowered after (R2rCore::Verbs::Queue), so a mistake
+    # in a declaration is reported before a mistake in the body of an earlier verb. The IR is unchanged by it.
     def read
       nodes = @program.statements.body
       if nodes[0].is_a?(Prism::CallNode) && nodes[0].name == :fragment
         bad(nodes[0], "#{@path} is a fragment; build the file that says use_dsl for it")
       end
-      bad(nodes[1] || @program, "expected exactly one top-level `server` call") unless nodes.size == 1
+      bad(nodes[1] || @program, "expected exactly one top-level `mcp` call") unless nodes.size == 1
       pos, kw, blk = call(nodes[0], :top)
-      bad(nodes[0], "server name must match [a-z][a-z0-9_-]*") unless pos[0].match?(/\A[a-z][a-z0-9_-]*\z/)
+      bad(nodes[0], "mcp name must match [a-z][a-z0-9_-]*") unless pos[0].match?(/\A[a-z][a-z0-9_-]*\z/)
       bad(nodes[0], "version must be semver like 0.1.0, got #{kw[:version].inspect}") unless kw[:version].match?(SEMVER)
       srv = { "name" => pos[0], "version" => kw[:version], "instructions" => kw[:instructions], "params" => [], "tools" => [], "transport" => nil, "regexes" => @regexes,
              "inputs" => [File.expand_path(@path)], "crates" => [], "items" => [], "item_lines" => [], "externs" => {}, "modules" => [], "files" => [], "subprocs" => [], "binding_fns" => [], "opaque_types" => [], "settings" => [], "prompts" => [], "resources" => [], "outputs" => [], "features" => [],
@@ -89,14 +96,19 @@ module RmcpDsl
         when :cmd_fn then add_cmd(n, p, k, srv)
         when :script_fn then add_script(n, p, k, srv)
         when :transport
-          bad(n, "transport belongs in the file that says server") if RmcpDsl.file_of(n) != @path
+          bad(n, "transport belongs in the file that says mcp") if RmcpDsl.file_of(n) != @path
           bad(n, "duplicate `transport`") if srv["transport"]
           srv["transport"] = p[0].to_s
           if srv["transport"] == "http"
             # rmcp has no default address to copy, so the port is the one thing the file has to say.
             bad(n, "`transport :http` needs `port:` (the generated server listens on 127.0.0.1 at that port)") unless k.key?(:port)
-            bad(n, "`port:` must be 0 to 65535, got #{k[:port]}") if k[:port] > 65_535
-            srv["port"] = k[:port]
+            if k[:port].is_a?(Hash)
+              srv["port_setting"] = k[:port][:setting]
+              @transport_node = n
+            else
+              bad(n, "`port:` must be 0 to 65535, got #{k[:port]}") if k[:port] > 65_535
+              srv["port"] = k[:port]
+            end
             if k.key?(:bind)
               bad(n, "`bind:` is a host or IP address, such as \"0.0.0.0\" or \"127.0.0.1\"") unless k[:bind].match?(/\A[A-Za-z0-9_.:-]+\z/)
               srv["bind"] = k[:bind]
@@ -132,7 +144,7 @@ module RmcpDsl
           end
         end
       end
-      each_child(blk, :server, &declare)
+      each_child(blk, :mcp, &declare)
       bad(nodes[0], "missing `transport`") unless srv["transport"]
       srv["externs"].each do |fname, ext|
         next if ext["from"].nil? || srv["modules"].any? { |m| m["name"] == ext["from"] }
@@ -145,6 +157,7 @@ module RmcpDsl
       pending.each { |n, p, k, b| srv["tools"] << tool_decl(n, p, k, b, srv) }
       prompt_nodes.each { |n, p, k, b| srv["prompts"] << prompt_decl(n, p, k, b, srv) }
       resource_nodes.each { |n, p, k, b| srv["resources"] << resource_decl(n, p, k, b, srv) }
+      @q.flush
       openapi_nodes.each { |n, p, k| openapi_decl(n, p, k, srv) } # after the tools above, so a name taken twice is the generated one's
       check_tool_visibility(srv)
       resolve_completers(srv)
@@ -155,21 +168,37 @@ module RmcpDsl
       srv["helpers"] = (@flags["helpers"] || {}).keys.sort
       check_http_auth(srv)
       check_http_oauth(srv)
+      check_http_port(srv)
       reject_unused_declarations(srv)
       warn_missing_module_fns(srv)
       check_unloaded_bindings(srv)
       srv
     end
 
+    # The pure header (R2rCore::DeclHeader) of one params, output or tool call, read from that node alone: no other
+    # declaration is looked at, so it is the same value whatever else the file holds. `read` builds the same headers
+    # as it goes and hands them to the cross-reference checks (duplicate names, params/output resolution).
+    def header_for(node)
+      pos, kw, blk = call(node, :mcp)
+      case node.name
+      when :params then params_header(node, pos, R2rCore::DeclHeader.children(self, blk, :params))
+      when :output then output_header(node, pos, R2rCore::DeclHeader.children(self, blk, :output))
+      when :tool then tool_header(node, pos, kw)
+      when :prompt then prompt_header(node, pos, kw)
+      when :resource then resource_header(node, pos, kw)
+      when :helper then helper_header(node, pos)
+      end
+    end
+
     private
 
-    # use_dsl "dsl/x.rmcp.rb": the declarations of a fragment, a file whose one top-level call is
-    # `fragment do ... end`, spliced in at this line and yielded one by one as if written here. The path is
+    # use_dsl "dsl/x.rbst": the declarations of a fragment, a file whose one top-level call is
+    # `fragment dsl: :mcp do ... end`, spliced in at this line and yielded one by one as if written here. The path is
     # relative to the file that says use_dsl and stays inside the root's folder; a fragment may use_dsl another,
     # but no file is included twice. docs/specs/use_dsl.md is the contract.
     def splice(node, rel, srv)
-      unless rel.end_with?(".rmcp.rb") && !rel.start_with?("/") && !rel.include?("\0") && !rel.split("/").include?("..")
-        bad(node, "use_dsl path must be relative, inside the DSL file's folder, without .., and end in .rmcp.rb")
+      unless rel.end_with?(".rbst") && !rel.start_with?("/") && !rel.include?("\0") && !rel.split("/").include?("..")
+        bad(node, "use_dsl path must be relative, inside the DSL file's folder, without .., and end in .rbst")
       end
       dir = dir_of(node)
       full = File.expand_path(rel, dir)
@@ -194,10 +223,10 @@ module RmcpDsl
       srv["inputs"] << real
       top = res.value.statements.body
       unless top.size == 1 && top[0].is_a?(Prism::CallNode) && top[0].name == :fragment
-        bad(top[1] || top[0] || res.value, "expected exactly one top-level `fragment` call in a file use_dsl includes")
+        bad(top[1] || top[0] || res.value, "expected exactly one top-level `fragment dsl: :mcp` call in a file use_dsl includes")
       end
       _, _, blk = call(top[0], :top)
-      each_child(blk, :server) { |n, p, k, b| yield n, p, k, b }
+      each_child(blk, :mcp) { |n, p, k, b| yield n, p, k, b }
     end
 
     # The folder of the file a node was read from: the root, or the fragment that holds it. A relative path in
@@ -226,7 +255,7 @@ module RmcpDsl
 
     # A bindings/*.rb that no `use_bindings` names is never parsed, so its crates never reach
     # Cargo.toml and the failure surfaces later as a missing crate in generated Rust. One bindings/
-    # folder can serve several servers, so skip a file a sibling .rmcp.rb names.
+    # folder can serve several servers, so skip a file a sibling .rbst names.
     def check_unloaded_bindings(srv)
       bdir = Bindings.dir_for(@path)
       return unless File.directory?(bdir)
@@ -245,7 +274,7 @@ module RmcpDsl
 
     def named_by_a_sibling?(dir, name)
       pattern = /use_bindings\s+:#{Regexp.escape(name)}(?![\w?])/
-      Dir.glob(File.join(dir, "*.rmcp.rb")).any? do |other|
+      Dir.glob(File.join(dir, "*.rbst")).any? do |other|
         next false if File.expand_path(other) == File.expand_path(@path)
 
         text = Lsp::Sources[other]
@@ -352,6 +381,12 @@ module RmcpDsl
         end
         add_crate(node, [crate, version], srv) unless have
       end
+      file.path_crates.each do |crate, path|
+        bad(node, "binding `#{name}`: crate name must match [a-z][a-z0-9_-]*") unless crate.match?(/\A[a-z][a-z0-9_-]*\z/)
+        bad(node, "binding `#{name}` needs crate #{crate} from #{path}, but `#{crate}` is already a dependency") if OWN_CRATES.include?(crate) || srv["crates"].any? { |c| c["name"] == crate }
+        bad(node, "binding `#{name}`: crate #{crate} has no Cargo.toml at #{path}") unless File.file?(File.join(path, "Cargo.toml"))
+        srv["crates"] << { "name" => crate, "path" => path }
+      end
       file.types.each_value do |t|
         qualified = "#{file.module_name}::#{t.name}"
         fields = t.fields.map { |n, sym, line| [n, sym.to_s, line] }
@@ -438,9 +473,37 @@ module RmcpDsl
         openapi_setting(@transport_node, srv, name, "oauth_#{key}:")
         bad(@transport_node, "`oauth_#{key}:` names `#{name}`, which is a secret; the issuer, audience and URL are public, so drop `secret: true`") if srv["settings"].find { |s| s["name"] == name }["secret"]
       end
-      { "jsonwebtoken" => "9", "ureq" => "2", "serde_json" => "1" }.each do |crate, version|
+      Emit::OAUTH_CRATES.each do |crate, version|
         srv["crates"] << { "name" => crate, "version" => version } unless srv["crates"].any? { |c| c["name"] == crate }
       end
+    end
+
+    # `port:` is an integer literal or `setting(:name)`; the second reads the port from that setting, a Hash here.
+    def value(node, want)
+      return super unless want == :port
+      return super(node, :uint) if node.is_a?(Prism::IntegerNode)
+
+      call = node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :setting
+      bad(node, "`port:` is an integer literal or `setting(:name)`, got #{nodename(node)}") unless call
+      args = node.arguments&.arguments || []
+      bad(node, "setting(:name) takes the name of a setting declared with `setting :name, env: \"...\", default: 8080, type: :i64`") unless args.size == 1 && args[0].is_a?(Prism::SymbolNode) && node.block.nil?
+      { setting: args[0].unescaped }
+    end
+
+    # `port: setting(:name)`: the port the server listens on is read from an integer setting when it starts. The setting
+    # needs a default (the port when the variable is unset); that default stays in `port` for what reads the IR. A
+    # setting no body reads is read by the server's start-up alone (`port_only`), so Settings does not carry it.
+    def check_http_port(srv)
+      name = srv["port_setting"] or return
+      known = srv["settings"].map { |s| s["name"] }
+      entry = srv["settings"].find { |s| s["name"] == name }
+      bad(@transport_node, "`port:` names setting `#{name}`, which is not declared (declared: #{known.empty? ? 'none' : known.join(', ')}); add `setting :#{name}, env: \"...\", default: 8080, type: :i64`", word: name, from: known) unless entry
+      bad(@transport_node, "`port:` needs `#{name}` to be `type: :i64`, the port number") unless entry["type"] == "i64"
+      bad(@transport_node, "`port:` needs `#{name}` to have a `default:`, the port used when its variable is not set") unless entry.key?("default")
+      bad(@transport_node, "`port:` needs the `default:` of `#{name}` to be 0 to 65535, got #{entry['default']}") unless (0..65_535).cover?(entry["default"])
+      entry["port_only"] = true unless (@flags["used_settings"] || {})[name]
+      (@flags["used_settings"] ||= {})[name] = true
+      srv["port"] = entry["default"]
     end
 
     def check_http_auth(srv)
@@ -477,7 +540,7 @@ module RmcpDsl
         CompositeTypes::Opaque.register(OpenApi::OpaqueName, "serde_json::Value", true)
         srv["opaque_types"] << { "name" => OpenApi::OpaqueName, "rust" => "serde_json::Value", "wire" => true }
       end
-      { "ureq" => "2", "serde_json" => "1" }.each do |crate, version|
+      Emit::OPENAPI_CRATES.each do |crate, version|
         srv["crates"] << { "name" => crate, "version" => version } unless srv["crates"].any? { |c| c["name"] == crate }
       end
       unless srv["items"].include?(OpenApi::HELPERS)
@@ -552,6 +615,8 @@ module RmcpDsl
       %i[description default].each { |k| entry[k.to_s] = kw[k] if kw.key?(k) }
       entry["optional"] = true if kw[:optional]
       entry["secret"] = true if kw[:secret]
+      entry["declared"] = { "file" => File.basename(RmcpDsl.file_of(node) || @path), "line" => node.location.start_line,
+                            "text" => node.slice.lines.first.chomp }
       srv["settings"] << entry
       (@setting_nodes ||= {})[name] = node
       (@flags["settings"] ||= {})[name] = entry
@@ -588,16 +653,16 @@ module RmcpDsl
           bad(@binding_nodes[name], "use_bindings :#{name} is declared but no body calls #{file.module_name}.<method>; remove it or call it")
         end
         backed = fns.count(&:rust)
-        crates = file.crates.map(&:first)
+        crates = (file.crates + file.path_crates).map(&:first)
         Notify.add(@path, @binding_nodes[name], "N-BINDING",
                    "bindings/#{name}.rb (sha256 #{RmcpDsl.short_digest(file.source)}): #{fns.size} function(s) used, #{backed} backed by Rust" \
                    "#{" (#{crates.join(', ')})" unless crates.empty?}, #{fns.size - backed} compiled from Ruby")
+        (srv["binding_rust_items"] ||= []).concat(file.rust_items) unless file.rust_items.empty?
         fns.each do |fn|
           ir = file.descriptor(fn)
           unless fn.rust
             shown = File.join("bindings", File.basename(file.path)) # bindings/words.rb, like other messages
-            body = Body.new(shown, { "fields" => [] }, @regexes, srv["externs"], @flags, nil, @binding_modules)
-            ir["body"] = body.lower_def(fn)
+            ir["body"] = verb(:binding, nil, { slot: :binding, mode: :def, blk: fn, input: { "fields" => [] } }).lower(lower_ctx(srv, shown))
           end
           srv["binding_fns"] << ir
         end
@@ -949,9 +1014,12 @@ module RmcpDsl
       field["format"] = opts[:format].to_s.tr("_", "-") if opts.key?(:format)
       if opts.key?(:pattern)
         field["pattern"] = opts[:pattern]
-        id = "RE_#{@regexes.size + 1}"
-        @regexes << { "id" => id, "pattern" => opts[:pattern] }
-        field["pattern_id"] = id
+        field["pattern_id"] = nil
+        @q.step do
+          id = "RE_#{@regexes.size + 1}"
+          @regexes << { "id" => id, "pattern" => opts[:pattern] }
+          field["pattern_id"] = id
+        end
       end
       if opts.key?(:enum)
         bad(node, "`enum:` needs at least one value") if opts[:enum].empty?
@@ -959,56 +1027,6 @@ module RmcpDsl
         field["enum"] = opts[:enum]
       end
       field_default(node, field, opts[:default]) if opts.key?(:default)
-    end
-
-    DEFAULT_KINDS = { "string" => "a string", "i32" => "an integer", "i64" => "an integer", "f64" => "a number",
-                      "bool" => "true or false" }.freeze
-    # A list field's default is a literal list whose items are the field's element type; [] is allowed.
-    LIST_DEFAULT_KINDS = {
-      "string_list" => ["a list of strings, such as [\"a\", \"b\"]", ->(v) { v.is_a?(String) }],
-      "i64_list" => ["a list of integers, such as [1, 2]", ->(v) { v.is_a?(Integer) && v.bit_length < 64 }],
-      "f64_list" => ["a list of numbers, such as [1.5, 2]", ->(v) { v.is_a?(Numeric) }]
-    }.freeze
-
-    # The default of a :string_list, :i64_list or :f64_list field (rmcp-for-blender gap #15): an optional list was
-    # otherwise `optional: true` plus `|| []` in every body that read it.
-    def list_default(node, field, value)
-      type = field["type"]
-      words, item_ok = LIST_DEFAULT_KINDS.fetch(type)
-      bad(node, "`default:` must be #{words} for the :#{type} field") unless value.is_a?(Array) && value.all?(&item_ok)
-      bad(node, "`default:` has fewer items than `min_items:`") if field["min_items"] && value.size < field["min_items"]
-      bad(node, "`default:` has more items than `max_items:`") if field["max_items"] && value.size > field["max_items"]
-      field["default"] = value
-    end
-
-    # A default makes the field always present (so it is not nil-able in the body) and is advertised in the
-    # schema. It has to be a value the field would accept, so it is checked against the other options.
-    def field_default(node, field, value)
-      type = field["type"]
-      bad(node, "`default:` and `optional:` cannot be combined (a field with a default is always present)") if field["optional"]
-      return list_default(node, field, value) if LIST_DEFAULT_KINDS.key?(type)
-
-      bad(node, "`default:` applies to :string, :i32, :i64, :f64, :bool and :*_list fields, not :#{type}") unless DEFAULT_KINDS.key?(type)
-      bad(node, "`default:` must be #{DEFAULT_KINDS[type]} for the :#{type} field, not a list") if value.is_a?(Array)
-      ok = case type
-           when "string" then value.is_a?(String)
-           when "i32", "i64" then value.is_a?(Integer)
-           when "f64" then value.is_a?(Integer) || value.is_a?(Float)
-           else value == true || value == false
-           end
-      bad(node, "`default:` must be #{DEFAULT_KINDS[type]} for the :#{type} field") unless ok
-      bad(node, "`default:` does not fit in an :i32 field") if type == "i32" && !(-2**31..2**31 - 1).cover?(value)
-      bad(node, "`default:` is below `min:`") if field["min"] && value < field["min"]
-      bad(node, "`default:` is above `max:`") if field["max"] && value > field["max"]
-      bad(node, "`default:` is not above `exclusive_min:`") if field["exclusive_min"] && value <= field["exclusive_min"]
-      bad(node, "`default:` is not below `exclusive_max:`") if field["exclusive_max"] && value >= field["exclusive_max"]
-      bad(node, "`default:` is not a multiple of `multiple_of:`") if field["multiple_of"] && value % field["multiple_of"] != 0
-      if value.is_a?(String)
-        bad(node, "`default:` is shorter than `min_length:`") if field["min_length"] && value.length < field["min_length"]
-        bad(node, "`default:` is longer than `max_length:`") if field["max_length"] && value.length > field["max_length"]
-        bad(node, "`default:` is not one of the `enum:` values") if field["enum"] && !field["enum"].include?(value)
-      end
-      field["default"] = value
     end
 
     # A `meta:` value: a JSON object written as a literal (strings, numbers, true, false, nil, arrays, and hashes with
@@ -1137,11 +1155,11 @@ module RmcpDsl
     # `Summary.new(field: value, ...)`; the client gets the fields as JSON plus an output schema. The server
     # does not check what it returns, so only types, descriptions and optional fields exist here.
     def output_decl(node, pos, blk, srv)
-      (@output_nodes ||= {})[pos[0]] = node
-      bad(node, "duplicate output `#{pos[0]}`#{first_at(node, srv["outputs"].find { |x| x["name"] == pos[0] })}") if srv["outputs"].any? { |x| x["name"] == pos[0] }
-      bad(node, "`#{pos[0]}` is already the name of a params struct#{first_at(node, srv["params"].find { |x| x["name"] == pos[0] })}") if srv["params"].any? { |x| x["name"] == pos[0] }
+      children = R2rCore::DeclHeader.children(self, blk, :output)
+      head = output_header(node, pos, children)
+      cross_check_output(node, head, srv)
       fields = []
-      each_child(blk, :output) do |n, p, k, _b|
+      children.each do |n, p, k, _b|
         bad(n, "duplicate field `#{p[0]}`") if fields.any? { |f| f["name"] == p[0] }
         stray = k.keys - %i[description optional]
         bad(n, "`#{stray.first}:` does not apply to an output field (the server does not check what it returns)") unless stray.empty?
@@ -1154,6 +1172,19 @@ module RmcpDsl
       bad(node, "output `#{pos[0]}` needs at least one `field`") if fields.empty?
       @types&.add(node.location, "output", pos[0], name: pos[0])
       { "name" => pos[0], "fields" => fields, **located(node) }
+    end
+
+    def output_header(node, pos, children)
+      R2rCore::DeclHeader.of(:output, node, pos[0], fields: children.map { |n, p, _k, _b| field_header(n, p) })
+    end
+
+    def field_header(node, pos) = R2rCore::FieldHeader.new(name: pos[0], kind: node.name.to_s, type: pos[1].to_s, line: node.location.start_line)
+
+    # Cross-reference pass: this output against the outputs and params structs declared above it.
+    def cross_check_output(node, head, srv)
+      (@output_nodes ||= {})[head.name] = node
+      bad(node, "duplicate output `#{head.name}`#{first_at(node, srv["outputs"].find { |x| x["name"] == head.name })}") if srv["outputs"].any? { |x| x["name"] == head.name }
+      bad(node, "`#{head.name}` is already the name of a params struct#{first_at(node, srv["params"].find { |x| x["name"] == head.name })}") if srv["params"].any? { |x| x["name"] == head.name }
     end
 
     # Calls that already have a richer entry (field, helper, output) or no meaning of their own (body) are skipped.
@@ -1178,12 +1209,23 @@ module RmcpDsl
       @types&.add(node.location, "field", TypeNames.display(TypeNames.field_symbol(field)), name: field["name"])
     end
 
+    def params_header(node, pos, children)
+      R2rCore::DeclHeader.of(:params, node, pos[0], fields: children.map { |n, p, _k, _b| field_header(n, p) })
+    end
+
+    # Cross-reference pass: this params struct against the params and outputs declared above it.
+    def cross_check_params(node, head, srv)
+      (@params_nodes ||= {})[head.name] = node
+      bad(node, "duplicate params `#{head.name}`#{first_at(node, srv["params"].find { |x| x["name"] == head.name })}") if srv["params"].any? { |x| x["name"] == head.name }
+      bad(node, "`#{head.name}` is already the name of an output#{first_at(node, srv["outputs"].find { |x| x["name"] == head.name })}") if srv["outputs"].any? { |x| x["name"] == head.name }
+    end
+
     def params_decl(node, pos, blk, srv)
-      (@params_nodes ||= {})[pos[0]] = node
-      bad(node, "duplicate params `#{pos[0]}`#{first_at(node, srv["params"].find { |x| x["name"] == pos[0] })}") if srv["params"].any? { |x| x["name"] == pos[0] }
-      bad(node, "`#{pos[0]}` is already the name of an output#{first_at(node, srv["outputs"].find { |x| x["name"] == pos[0] })}") if srv["outputs"].any? { |x| x["name"] == pos[0] }
+      children = R2rCore::DeclHeader.children(self, blk, :params)
+      head = params_header(node, pos, children)
+      cross_check_params(node, head, srv)
       fields = []
-      each_child(blk, :params) do |n, p, k, _b|
+      children.each do |n, p, k, _b|
         bad(n, "duplicate field `#{p[0]}`") if fields.any? { |f| f["name"] == p[0] }
         field = { "name" => p[0], "type" => p[1].to_s }
         field["description"] = k[:description] if k[:description]
@@ -1197,10 +1239,10 @@ module RmcpDsl
     end
 
     # Names a helper cannot take: they would collide with something the generated crate defines, or with a
-    # request-context built-in a tool body reads (Body::CONTEXT_BUILTINS) or a statement built-in such as
-    # `progress` or `log`.
-    RESERVED_HELPERS = (%w[main check run_subprocess arith_error str_to_i str_to_int result progress hide_tool show_tool elicit log roots sample] +
-                        Body::CONTEXT_BUILTINS.keys.map(&:to_s)).freeze
+    # built-in the body surface gives a meaning to (BODY_SURFACE.builtin_names: the request context, the calls and the
+    # statements), except the content builders, which a helper of the same name may take over.
+    RESERVED_HELPERS = (%w[main check run_subprocess arith_error str_to_i str_to_int] +
+                        (BODY_SURFACE.builtin_names - BodyBuiltins::OVERRIDABLE).map(&:to_s)).freeze
 
     # helper :guard, args: [:string], returns: :string do |url| ... end. A helper is compiled in declaration
     # order and may only call helpers declared above it, so recursion cannot happen. Types are never inferred.
@@ -1208,9 +1250,8 @@ module RmcpDsl
     def helper_decl(node, pos, kw, blk, srv)
       name = pos[0]
       refuse_helper_async(node, name, kw[:async])
-      bad(node, "duplicate helper `#{name}`#{first_at(node, @helper_table[name])}") if @helper_table.key?(name)
-      bad(node, "helper `#{name}` has the same name as a rust_fn, cmd_fn or script_fn") if srv["externs"].key?(name)
-      bad(node, "`#{name}` is reserved; pick another helper name") if RESERVED_HELPERS.include?(name) || name.start_with?("__")
+      head = helper_header(node, pos)
+      cross_check_helper(node, head, srv)
       arg_syms = kw[:args].map(&:to_sym)
       arg_types = arg_syms.map { |s| HELPER_TYPES.fetch(s) }
       ret = HELPER_TYPES.fetch(kw[:returns])
@@ -1240,97 +1281,53 @@ module RmcpDsl
 
         bad(p[:node], "helper `#{name}` block has keyword parameter `#{p[:name]}:` that `kw:` does not declare")
       end
-      body = Body.new(@path, { "fields" => [] }, @regexes, srv["externs"], @flags, "helper `#{name}`", @binding_modules,
-                      @helper_table.dup).lower_helper(blk, names, arg_types, ret, kw_body)
       @helper_decls[name] = node
-      async = body["uses_async"]
-      reason = async ? body["async_reason"] : nil
-      @types&.add(node.location, "helper", "(#{arg_types.map { |t| TypeNames.display(t) }.join(", ")}) -> #{TypeNames.display(ret)}",
-                  name: name, extra: async ? { async: true, async_reason: reason } : nil)
-      @helper_table[name] = { "name" => name, "args" => names.zip(arg_types.map(&:to_s)), "kw" => kw_record,
-                              "returns" => ret.to_s, "body" => body, "async" => async, "async_reason" => reason,
-                              **located(node) }
+      before = @helper_table.size # the helpers above this one: all its body may call
+      rec = @helper_table[name] = { "name" => name, "args" => names.zip(arg_types.map(&:to_s)), "kw" => kw_record,
+                                    "returns" => ret.to_s, "body" => nil, "async" => nil, "async_reason" => nil,
+                                    **located(node) }
+      v = verb(:helper, head, { slot: :helper, mode: :helper, blk: blk, label: "helper `#{name}`", input: { "fields" => [] },
+                                helpers: @helper_table.first(before).to_h, sig: { names: names, types: arg_types, ret: ret, kw: kw_body } })
+      @q.step do
+        body = v.lower(lower_ctx(srv))
+
+        async = body["uses_async"]
+        reason = async ? body["async_reason"] : nil
+        @types&.add(node.location, "helper", "(#{arg_types.map { |t| TypeNames.display(t) }.join(", ")}) -> #{TypeNames.display(ret)}",
+                    name: name, extra: async ? { async: true, async_reason: reason } : nil)
+        rec.merge!("body" => body, "async" => async, "async_reason" => reason)
+      end
     end
 
-    # The positional and keyword parameters a helper block declares. Positional parameters come first, then
-    # keyword ones: a required keyword has no default, an optional one a literal default. Optional or post
-    # positional parameters, rest/keyword-rest/block parameters and block-locals are refused.
-    def helper_params(blk, node)
-      ps = blk.parameters
-      return { pos: [], kw: [] } unless ps
-
-      bad(ps, "unsupported #{nodename(ps)} as helper parameters") unless ps.is_a?(Prism::BlockParametersNode)
-      bad(ps, "block-local variables are not allowed") unless ps.locals.empty?
-      pn = ps.parameters
-      return { pos: [], kw: [] } unless pn
-
-      extra = [pn.optionals, pn.posts].any? { |x| !x.empty? } || pn.rest || pn.keyword_rest || pn.block
-      bad(pn, "only required positional parameters and keyword parameters are allowed") if extra
-      seen = []
-      pos = pn.requireds.map do |r|
-        bad(r, "unsupported #{nodename(r)} as a helper parameter") unless r.is_a?(Prism::RequiredParameterNode)
-        bad(r, "parameter `#{r.name}` must be snake_case and not a Rust keyword") if !r.name.to_s.match?(SNAKE) || RUST_KW.include?(r.name.to_s)
-        bad(r, "duplicate parameter `#{r.name}`") if seen.include?(r.name.to_s)
-        seen << r.name.to_s
-        r.name.to_s
-      end
-      kw = pn.keywords.map do |k|
-        unless k.is_a?(Prism::RequiredKeywordParameterNode) || k.is_a?(Prism::OptionalKeywordParameterNode)
-          bad(k, "unsupported #{nodename(k)} as a helper keyword parameter")
-        end
-        bad(k, "parameter `#{k.name}` must be snake_case and not a Rust keyword") if !k.name.to_s.match?(SNAKE) || RUST_KW.include?(k.name.to_s)
-        bad(k, "duplicate parameter `#{k.name}`") if seen.include?(k.name.to_s)
-        seen << k.name.to_s
-        { name: k.name.to_s, node: k, default: k.is_a?(Prism::OptionalKeywordParameterNode) ? k.value : nil }
-      end
-      { pos: pos, kw: kw }
+    def helper_header(node, pos)
+      R2rCore::DeclHeader.of(:helper, node, pos[0])
     end
 
-    # A keyword parameter's default must be a literal of its declared type; a nil default is allowed only for
-    # a nil-able type. Returns the Ruby literal the IR carries (nil means the default is nil, i.e. Rust None).
-    def helper_default(node, tsym, kname)
-      literals = [Prism::StringNode, Prism::IntegerNode, Prism::FloatNode, Prism::TrueNode, Prism::FalseNode,
-                  Prism::ArrayNode, Prism::NilNode]
-      bad(node, "keyword parameter `#{kname}:` needs a literal default, got #{nodename(node)}") unless literals.any? { |k| node.is_a?(k) }
-      nilable = tsym.to_s.end_with?("?")
-      if node.is_a?(Prism::NilNode)
-        bad(node, "keyword parameter `#{kname}:` is not nil-able, so its default cannot be nil") unless nilable
-        return nil
-      end
-      base = nilable ? Body::OPT.fetch(HELPER_TYPES.fetch(tsym)) : HELPER_TYPES.fetch(tsym)
-      case base
-      when :string
-        bad(node, "the default for keyword `#{kname}:` must be a string literal, got #{nodename(node)}") unless node.is_a?(Prism::StringNode)
-        node.unescaped
-      when :i32, :i64
-        bad(node, "the default for keyword `#{kname}:` must be an integer literal, got #{nodename(node)}") unless node.is_a?(Prism::IntegerNode)
-        node.value
-      when :f64
-        bad(node, "the default for keyword `#{kname}:` must be a number literal, got #{nodename(node)}") unless node.is_a?(Prism::IntegerNode) || node.is_a?(Prism::FloatNode)
-        node.value
-      when :bool
-        bad(node, "the default for keyword `#{kname}:` must be true or false, got #{nodename(node)}") unless node.is_a?(Prism::TrueNode) || node.is_a?(Prism::FalseNode)
-        node.is_a?(Prism::TrueNode)
-      when :strs
-        bad(node, "the default for keyword `#{kname}:` must be an array of string literals, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode) && node.elements.all? { |el| el.is_a?(Prism::StringNode) }
-        node.elements.map(&:unescaped)
-      when :i64s
-        bad(node, "the default for keyword `#{kname}:` must be an array of integer literals, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode) && node.elements.all? { |el| el.is_a?(Prism::IntegerNode) }
-        node.elements.map(&:value)
-      when :f64s
-        bad(node, "the default for keyword `#{kname}:` must be an array of number literals, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode) && node.elements.all? { |el| el.is_a?(Prism::IntegerNode) || el.is_a?(Prism::FloatNode) }
-        node.elements.map(&:value)
-      else
-        bad(node, "keyword parameter `#{kname}:` of type :#{tsym} cannot have a literal default")
-      end
+    # Cross-reference pass: this helper against the helpers above it and the externs, then its reserved names.
+    def cross_check_helper(node, head, srv)
+      name = head.name
+      bad(node, "duplicate helper `#{name}`#{first_at(node, @helper_table[name])}") if @helper_table.key?(name)
+      bad(node, "helper `#{name}` has the same name as a rust_fn, cmd_fn or script_fn") if srv["externs"].key?(name)
+      bad(node, "`#{name}` is reserved; pick another helper name") if RESERVED_HELPERS.include?(name) || name.start_with?("__")
+    end
+
+    # Records one declared verb (R2rCore::Verb) and returns it; the caller lowers it with `lower(lower_ctx(...))`.
+    def verb(slot, header, frame)
+      v = R2rCore::Verb.new(slot: slot, header: header, frame: frame)
+      @verbs << v
+      v
+    end
+
+    # What R2rCore::Verbs.lower needs from this reader to lower one body.
+    def lower_ctx(srv, path = @path)
+      { surface: BODY_SURFACE, path: path, regexes: @regexes, externs: srv["externs"], flags: @flags, bindings: @binding_modules }
     end
 
     # A prompt is a tool-shaped declaration whose body returns the text of one user message. MCP passes prompt
     # arguments as strings, so its params may only have :string fields (convert with to_i in the body).
     def prompt_decl(node, pos, kw, blk, srv)
-      bad(node, "duplicate prompt `#{pos[0]}`#{first_at(node, srv["prompts"].find { |x| x["name"] == pos[0] })}") if srv["prompts"].any? { |x| x["name"] == pos[0] }
-      prm = srv["params"].find { |x| x["name"] == kw[:params] } or
-        undeclared(node, "prompt `#{pos[0]}` refers to undeclared params `#{kw[:params]}`", kw[:params], srv["params"].map { |x| x["name"] })
+      head = prompt_header(node, pos, kw)
+      prm = cross_check_prompt(node, head, srv)
       if (field = prm["fields"].find { |f| f["type"] != "string" })
         bad(node, "prompt arguments are strings in MCP, but `#{field['name']}` is :#{field['type']}; use :string and convert with to_i in the body")
       end
@@ -1341,13 +1338,20 @@ module RmcpDsl
       each_child(blk, :prompt) do |n, p, _k, b|
         if n.name == :complete
           bad(n, "a prompt has at most one `complete` block") if complete_body
-          complete_body = Body.new(@path, { "fields" => [] }, @regexes, srv["externs"], @flags,
-                                   "complete block of prompt `#{pos[0]}`", @binding_modules, @helper_table).lower_helper(b, ["arg", "typed"], [:string, :string], :strs)
+          v = verb(:complete, nil, { slot: :complete, mode: :helper, blk: b, label: "complete block of prompt `#{pos[0]}`",
+                                     input: { "fields" => [] }, helpers: @helper_table,
+                                     sig: { names: ["arg", "typed"], types: [:string, :string], ret: :strs } })
+          complete_body = @q.defer { v.lower(lower_ctx(srv)) }
+
           next
         end
         role = n.name == :body ? "user" : p[0].to_s
         bad(n, "use either one `body` or one or more `message` blocks in a prompt, not both") if messages.any? && (n.name == :body || messages.any? { |m| m["single"] })
-        lowered = Body.new(@path, prm, @regexes, srv["externs"], @flags, "prompt `#{pos[0]}`", @binding_modules, @helper_table, srv["params"]).lower(b)
+        slot = n.name == :body ? :prompt : :message
+        v = verb(slot, head, { slot: slot, mode: :body, blk: b, label: "prompt `#{pos[0]}`",
+                               input: prm, helpers: @helper_table, structs: srv["params"] })
+        lowered = @q.defer { v.lower(lower_ctx(srv)) }
+
         messages << { "role" => role, "body" => lowered, "single" => n.name == :body }
       end
       bad(node, "prompt `#{pos[0]}` needs a `body` or at least one `message`") if messages.empty?
@@ -1539,7 +1543,8 @@ module RmcpDsl
     # A resource is readable text at a URI. A plain uri takes no parameters and runs on every read; a uri with
     # {placeholders} is a template whose body gets the matched values.
     def resource_decl(node, pos, kw, blk, srv)
-      bad(node, "duplicate resource `#{pos[0]}`#{first_at(node, srv["resources"].find { |x| x["name"] == pos[0] })}") if srv["resources"].any? { |x| x["name"] == pos[0] }
+      head = resource_header(node, pos, kw)
+      cross_check_resource(node, head, srv)
       segments = parse_uri_template(node, kw[:uri]) # first, so a bad character or brace gets its specific message
       bad(node, "`uri:` must look like scheme://path, got #{kw[:uri].inspect}") unless kw[:uri].match?(%r{\A[A-Za-z][A-Za-z0-9+.-]*://\S+\z})
       bad(node, "duplicate resource uri #{kw[:uri]}#{first_at(node, srv["resources"].find { |x| x["uri"] == kw[:uri] })}") if srv["resources"].any? { |x| x["uri"] == kw[:uri] }
@@ -1560,15 +1565,20 @@ module RmcpDsl
       each_child(blk, :resource) do |n, _p, _k, b|
         if n.name == :complete
           bad(n, "a resource has at most one `complete` block") if complete_body
-          complete_body = Body.new(@path, { "fields" => [] }, @regexes, srv["externs"], @flags,
-                                   "complete block of resource `#{pos[0]}`", @binding_modules, @helper_table).lower_helper(b, ["arg", "typed"], [:string, :string], :strs)
+          v = verb(:complete, nil, { slot: :complete, mode: :helper, blk: b, label: "complete block of resource `#{pos[0]}`",
+                                     input: { "fields" => [] }, helpers: @helper_table,
+                                     sig: { names: ["arg", "typed"], types: [:string, :string], ret: :strs } })
+          complete_body = @q.defer { v.lower(lower_ctx(srv)) }
+
           next
         end
         bad(n, "duplicate `body`") if body
         check_resource_size(node, kw[:size], b) if kw[:size]
         bad(b.parameters, "a resource body takes no parameters (give the uri `{placeholders}` and `params:` to pass it values)") if b.parameters && !prm
-        body = Body.new(@path, prm || { "fields" => [] }, @regexes, srv["externs"], @flags, "resource `#{pos[0]}`", @binding_modules, @helper_table,
-                        srv["params"], mime_type: kw[:mime_type]).lower(b)
+        v = verb(:resource, head, { slot: :resource, mode: :body, blk: b, label: "resource `#{pos[0]}`", input: prm || { "fields" => [] },
+                                    helpers: @helper_table, structs: srv["params"], opts: { mime_type: kw[:mime_type] } })
+        body = @q.defer { v.lower(lower_ctx(srv)) }
+
       end
       bad(node, "resource `#{pos[0]}` needs a `body`") unless body
       if complete_body && prm.nil?
@@ -1576,14 +1586,18 @@ module RmcpDsl
       end
       check_complete_mix(node, "resource `#{pos[0]}`", prm, complete_body)
       template = {}
+      template = { "template" => true, "params" => prm["name"], "vars" => vars, "regex_id" => nil } if prm
+      decl = { "name" => pos[0], "uri" => kw[:uri], "description" => kw[:description], "mime_type" => kw[:mime_type], **template,
+               "title" => kw[:title], "icon" => kw[:icon], "meta" => kw[:meta], "audience" => kw[:audience], "priority" => kw[:priority],
+               "size" => kw[:size], "body" => body, "complete_body" => complete_body, **located(node) }
       if prm
-        regex_id = "RE_#{@regexes.size + 1}"
-        @regexes << { "id" => regex_id, "pattern" => template_pattern(segments) }
-        template = { "template" => true, "params" => prm["name"], "vars" => vars, "regex_id" => regex_id }
+        @q.step do # after the body, so the id is where eager reading put it
+          regex_id = "RE_#{@regexes.size + 1}"
+          @regexes << { "id" => regex_id, "pattern" => template_pattern(segments) }
+          decl["regex_id"] = regex_id
+        end
       end
-      { "name" => pos[0], "uri" => kw[:uri], "description" => kw[:description], "mime_type" => kw[:mime_type], **template,
-        "title" => kw[:title], "icon" => kw[:icon], "meta" => kw[:meta], "audience" => kw[:audience], "priority" => kw[:priority],
-        "size" => kw[:size], "body" => body, "complete_body" => complete_body, **located(node) }
+      decl
     end
 
     # `size:` is what clients show as the resource's size and use to estimate how much of a model's context it takes
@@ -1642,20 +1656,57 @@ module RmcpDsl
       bad(node, "`size: #{size}` is not the size of the body, which is #{actual} bytes (UTF-8); use `size: #{actual}`, or leave `size:` out")
     end
 
-    def tool_decl(node, pos, kw, blk, srv)
-      bad(node, "duplicate tool `#{pos[0]}`#{first_at(node, srv["tools"].find { |t| t["name"] == pos[0] })}") if srv["tools"].any? { |t| t["name"] == pos[0] }
-      prm = srv["params"].find { |x| x["name"] == kw[:params] } or
-        undeclared(node, "tool `#{pos[0]}` refers to undeclared params `#{kw[:params]}`", kw[:params], srv["params"].map { |x| x["name"] })
+    def prompt_header(node, pos, kw)
+      R2rCore::DeclHeader.of(:prompt, node, pos[0], refs: { params: kw[:params] })
+    end
+
+    # Cross-reference pass: this prompt against the prompts above it, then its params by name.
+    def cross_check_prompt(node, head, srv)
+      bad(node, "duplicate prompt `#{head.name}`#{first_at(node, srv["prompts"].find { |x| x["name"] == head.name })}") if srv["prompts"].any? { |x| x["name"] == head.name }
+      want = head.refs[:params]
+      srv["params"].find { |x| x["name"] == want } or
+        undeclared(node, "prompt `#{head.name}` refers to undeclared params `#{want}`", want, srv["params"].map { |x| x["name"] })
+    end
+
+    # A resource points at params only when its uri is a template; template_params resolves them (and refuses a
+    # `params:` on a plain uri), so the header just records the name.
+    def resource_header(node, pos, kw)
+      R2rCore::DeclHeader.of(:resource, node, pos[0], refs: { params: kw[:params] })
+    end
+
+    # Cross-reference pass: this resource against the resources above it (by name; the uri checks follow the uri parse).
+    def cross_check_resource(node, head, srv)
+      bad(node, "duplicate resource `#{head.name}`#{first_at(node, srv["resources"].find { |x| x["name"] == head.name })}") if srv["resources"].any? { |x| x["name"] == head.name }
+    end
+
+    def tool_header(node, pos, kw)
+      R2rCore::DeclHeader.of(:tool, node, pos[0], refs: { params: kw[:params], output: kw[:output] })
+    end
+
+    # Cross-reference pass: this tool against the tools above it, then its params and output by name.
+    def cross_check_tool(node, head, srv)
+      bad(node, "duplicate tool `#{head.name}`#{first_at(node, srv["tools"].find { |t| t["name"] == head.name })}") if srv["tools"].any? { |t| t["name"] == head.name }
+      want = head.refs[:params]
+      prm = srv["params"].find { |x| x["name"] == want } or
+        undeclared(node, "tool `#{head.name}` refers to undeclared params `#{want}`", want, srv["params"].map { |x| x["name"] })
       out = nil
-      if kw[:output]
-        out = srv["outputs"].find { |x| x["name"] == kw[:output] } or
-          undeclared(node, "tool `#{pos[0]}` refers to undeclared output `#{kw[:output]}`", kw[:output], srv["outputs"].map { |x| x["name"] })
+      if (want_out = head.refs[:output])
+        out = srv["outputs"].find { |x| x["name"] == want_out } or
+          undeclared(node, "tool `#{head.name}` refers to undeclared output `#{want_out}`", want_out, srv["outputs"].map { |x| x["name"] })
       end
+      [prm, out]
+    end
+
+    def tool_decl(node, pos, kw, blk, srv)
+      head = tool_header(node, pos, kw)
+      prm, out = cross_check_tool(node, head, srv)
       body = nil
       each_child(blk, :tool) do |n, _p, _k, b|
         bad(n, "duplicate `body`") if body
-        body = Body.new(@path, prm, @regexes, srv["externs"], @flags, "tool `#{pos[0]}`", @binding_modules, @helper_table,
-                        srv["params"], srv["outputs"]).lower(b, out && out["name"])
+        v = verb(:tool, head, { slot: :tool, mode: :body, blk: b, label: "tool `#{pos[0]}`", input: prm, helpers: @helper_table,
+                                structs: srv["params"], outputs: srv["outputs"], output: out && out["name"] })
+        body = @q.defer { v.lower(lower_ctx(srv)) }
+
       end
       bad(node, "tool `#{pos[0]}` needs a `body`") unless body
       decl = { "name" => pos[0], "description" => kw[:description], "params" => prm["name"], "body" => body,
@@ -1824,168 +1875,6 @@ module RmcpDsl
       end
       extra.each { |k| bad(node, "`#{k}:` must be at least 1 millisecond") if kw[k] < 1 }
       decl["task"] = { "ttl_ms" => kw[:task_ttl_ms], "poll_ms" => kw[:task_poll_ms] }.compact
-    end
-
-    # Yields (node, positional, keywords, block) for every DSL call directly inside blk.
-    def each_child(blk, ctx)
-      st = blk.body
-      return unless st
-      bad(st, "unsupported #{nodename(st)} in `#{ctx}` block") unless st.is_a?(Prism::StatementsNode)
-      st.body.each do |n|
-        p, k, b = call(n, ctx)
-        yield n, p, k, b
-      end
-    end
-
-    # Validates one call against SIG; returns [positional values, keyword values, block].
-    def call(node, ctx)
-      where = ctx == :top ? "the top level" : "`#{ctx}`"
-      bad(node, "unsupported #{nodename(node)} in #{where} (only DSL calls are allowed)") unless node.is_a?(Prism::CallNode)
-      sig = SIG[node.name] or bad(node, "unknown DSL call `#{node.name}` (valid in #{where}: #{calls_in(ctx).join(", ")})", word: node.name, from: calls_in(ctx))
-      unless Array(sig[:in]).include?(ctx)
-        bad(node, "`#{node.name}` is not allowed in #{where} (valid there: #{calls_in(ctx).join(", ")}); it belongs in #{Array(sig[:in]).map { |c| c == :top ? "the top level" : "`#{c}`" }.join(" or ")}")
-      end
-      bad(node.receiver, "`#{node.name}` takes no receiver") if node.receiver
-      pos, kw = args(node, sig)
-      note_declaration(node, pos, kw) if @types
-      [pos, kw, block(node, sig)]
-    end
-
-    # The DSL calls allowed directly inside `ctx`.
-    def calls_in(ctx) = SIG.select { |_, s| Array(s[:in]).include?(ctx) }.keys.map(&:to_s)
-
-    # The call shape for error messages, e.g. `tool(name, params:, description:, [title:], ...)`: optional keywords are bracketed.
-    def shape(name, sig)
-      kws = sig[:kw].map { |k, (_, req)| req ? "#{k}:" : "[#{k}:]" }
-      "#{name}(#{(sig[:names] + kws).join(", ")})"
-    end
-
-    # Refuses a reference to a params/output struct that was not declared above, listing what is.
-    def undeclared(node, msg, name, declared)
-      list = declared.empty? ? "none is declared above" : "declared above: #{declared.join(", ")}"
-      bad(node, "#{msg} (#{list})", word: name, from: declared)
-    end
-
-    def args(node, sig)
-      list = (node.arguments&.arguments || []).dup
-      kwn = list.last.is_a?(Prism::KeywordHashNode) ? list.pop : nil
-      unless list.size == sig[:pos].size
-        bad(node, "`#{node.name}` takes #{sig[:pos].size} positional argument(s), got #{list.size}; expected `#{shape(node.name, sig)}`")
-      end
-      pos = list.zip(sig[:pos]).map { |n, want| value(n, want) }
-      kw = {}
-      (kwn ? kwn.elements : []).each do |el|
-        ok = el.is_a?(Prism::AssocNode) && el.key.is_a?(Prism::SymbolNode) && !el.value.is_a?(Prism::ImplicitNode)
-        bad(el, "unsupported #{nodename(el)} in `#{node.name}` arguments (no **opts, no shorthand `key:`)") unless ok
-        key = el.key.unescaped.to_sym
-        spec = sig[:kw][key] or bad(el, "unknown keyword `#{key}:` for `#{node.name}` (allowed: #{sig[:kw].keys.join(', ')})", word: key, from: sig[:kw].keys)
-        bad(el, "duplicate keyword `#{key}:`") if kw.key?(key)
-        kw[key] = value(el.value, spec[0])
-      end
-      sig[:kw].each { |k, (_, req)| bad(node, "`#{node.name}` requires `#{k}:`") if req && !kw.key?(k) }
-      [pos, kw]
-    end
-
-    def value(node, want)
-      return field_type_expr(node) if want == :fieldtype
-      return meta_literal(node) if want == :json
-      return schema_literal(node) if want == :schema
-      if want == :default
-        # A field default: a scalar literal, or a flat list of them for a list field.
-        return node.elements.map { |el| value(el, :lit) } if node.is_a?(Prism::ArrayNode)
-
-        return value(node, :lit)
-      end
-      if want == :lit
-        case node
-        when Prism::IntegerNode, Prism::FloatNode then return node.value
-        when Prism::StringNode then return node.unescaped
-        when Prism::TrueNode then return true
-        when Prism::FalseNode then return false
-        else bad(node, "expected a string, number or true/false literal, got #{nodename(node)}")
-        end
-      end
-      if want == :bool
-        bad(node, "expected true or false, got #{nodename(node)}") unless node.is_a?(Prism::TrueNode) || node.is_a?(Prism::FalseNode)
-        return node.is_a?(Prism::TrueNode)
-      end
-      if want == :num
-        bad(node, "expected a number literal, got #{nodename(node)}") unless node.is_a?(Prism::IntegerNode) || node.is_a?(Prism::FloatNode)
-        return node.value
-      end
-      if want == :uint
-        bad(node, "expected a non-negative integer literal, got #{nodename(node)}") unless node.is_a?(Prism::IntegerNode) && !node.value.negative?
-        return node.value
-      end
-      if want == :htypes
-        bad(node, "expected an array of type symbols, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode)
-        return node.elements.map { |el| value(el, HELPER_TYPES.keys).to_s }
-      end
-      if want == :helper_kw
-        bad(node, "expected a hash literal `{ name: [type, required] }`, got #{nodename(node)}") unless node.is_a?(Prism::HashNode)
-        out = {}
-        node.elements.each do |el|
-          bad(el, "unsupported #{nodename(el)} in `kw:` (use `name: [type, true]`)") unless el.is_a?(Prism::AssocNode) && el.key.is_a?(Prism::SymbolNode)
-          k = el.key.unescaped
-          bad(el, "keyword parameter `#{k}` must be snake_case and not a Rust keyword") if !k.match?(SNAKE) || RUST_KW.include?(k)
-          bad(el, "duplicate keyword parameter `#{k}`") if out.key?(k.to_sym)
-          arr = el.value
-          bad(el, "keyword parameter `#{k}:` needs `[type, required]`, got #{nodename(arr)}") unless arr.is_a?(Prism::ArrayNode) && arr.elements.size == 2
-          ty = value(arr.elements[0], HELPER_TYPES.keys)
-          req = value(arr.elements[1], :bool)
-          out[k.to_sym] = [ty, req]
-        end
-        return out
-      end
-      if want == :types
-        bad(node, "expected an array of type symbols, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode)
-        return node.elements.map { |el| value(el, TYPES.keys).to_s }
-      end
-      if want == :snakes
-        bad(node, "expected an array of symbols such as %i[place look], got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode)
-        return node.elements.map { |el| value(el, :snake) }
-      end
-      if want == :file_checks
-        bad(node, "expected an array of check names such as %i[each_read], got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode)
-        return node.elements.map { |el| value(el, FILE_CHECKS).to_s }
-      end
-      if want == :strs
-        bad(node, "expected an array of string literals, got #{nodename(node)}") unless node.is_a?(Prism::ArrayNode)
-        return node.elements.map { |el| value(el, :str) }
-      end
-      if want == :str
-        # A squiggly heredoc (<<~) arrives as an InterpolatedStringNode whose parts are plain
-        # StringNode lines. Real interpolation adds an EmbeddedStatementsNode part and is refused.
-        if node.is_a?(Prism::InterpolatedStringNode) && node.parts.all?(Prism::StringNode)
-          return node.parts.map(&:unescaped).join
-        end
-
-        bad(node, "expected a plain string literal, got #{nodename(node)}") unless node.is_a?(Prism::StringNode)
-        return node.unescaped
-      end
-      bad(node, "expected a symbol literal, got #{nodename(node)}") unless node.is_a?(Prism::SymbolNode)
-      s = node.unescaped
-      if want == :snake || want == :camel
-        shape = want == :snake ? "snake_case" : "CamelCase"
-        bad(node, "`:#{s}` must be #{shape}") unless s.match?(want == :snake ? SNAKE : CAMEL)
-        bad(node, "`:#{s}` is a Rust keyword") if RUST_KW.include?(s)
-        s
-      else
-        bad(node, "`:#{s}` is not one of #{want.map(&:inspect).join(' ')}", word: s, from: want) unless want.include?(s.to_sym)
-        s.to_sym
-      end
-    end
-
-    def block(node, sig)
-      b = node.block
-      if sig[:block].nil?
-        bad(b, "`#{node.name}` takes no block") if b
-        return nil
-      end
-      bad(node, "`#{node.name}` needs a do ... end block") unless b
-      bad(b, "unsupported #{nodename(b)} (a literal block is required)") unless b.is_a?(Prism::BlockNode)
-      bad(b.parameters, "`#{node.name}` block takes no parameters") if sig[:block] == :decls && b.parameters
-      b
     end
   end
 end

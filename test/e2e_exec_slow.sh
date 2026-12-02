@@ -7,7 +7,7 @@ init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 inited='{"jsonrpc":"2.0","method":"notifications/initialized"}'
 c_sleep='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sleeps","arguments":{"text":"x"}}}'
 c_flood='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"floods","arguments":{"text":"x"}}}'
-out=$( (printf '%s\n%s\n%s\n%s\n' "$init" "$inited" "$c_sleep" "$c_flood"; sleep 15) | (cd "$dir" && cargo run -q) )
+out=$( (printf '%s\n%s\n%s\n%s\n' "$init" "$inited" "$c_sleep" "$c_flood"; sleep 15) | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-300
 printf '%s\n' "$out" | grep '"id":2,' | grep -qF 'error: sh timed out after 10 s' || { echo "FAIL: a script that sleeps 30 s was not timed out"; exit 1; }
 printf '%s\n' "$out" | grep '"id":3,' | grep -qF 'error: sh produced more than 1000000 bytes of output' || { echo "FAIL: 2 MB of output was not refused"; exit 1; }

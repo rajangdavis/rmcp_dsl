@@ -6,7 +6,7 @@ module RmcpDsl
   # A feature is gated by a server-level declaration (`feature :logging`): declaring it is what puts the
   # corresponding body built-in in scope, advertises the capability, and scopes the `#[allow(deprecated)]`
   # the generated Rust needs. This table is the contract for every gated feature, whether or not a built-in
-  # uses it yet (this wave wires `logging`, `roots` and `sampling`).
+  # uses it yet (`logging`, `roots` and `sampling` currently have built-ins).
   #
   #   provided:   true when the pinned rmcp still has the API. If a future rmcp removes one, the next step
   #               is for a declaration to report a backend limitation naming the feature; the DSL syntax

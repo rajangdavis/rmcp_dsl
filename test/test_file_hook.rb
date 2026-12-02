@@ -36,7 +36,7 @@ class TestFileHook < Minitest::Test
   PY
 
   DSL = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       file "py/scripts.py", as: :scripts, env: "S_SCRIPTS", entries: %i[place shout]
 
       params :P do
@@ -61,7 +61,7 @@ class TestFileHook < Minitest::Test
     Dir.mktmpdir("file-hook") do |dir|
       FileUtils.mkdir_p(File.join(dir, "py"))
       File.write(File.join(dir, "py", "scripts.py"), py)
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, dsl)
       RmcpDsl::Notify.reset!
       yield file
@@ -172,7 +172,7 @@ class TestFileHook < Minitest::Test
   PY
 
   LIT_DSL = <<~'RB'
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       file "py/scripts.py", as: :scripts, entries: %i[export]
 
       params :P do
@@ -211,7 +211,7 @@ class TestFileHook < Minitest::Test
       out = File.join(File.dirname(file), "out")
       _o, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", file, "-o", out)
       assert status.success?, err
-      _o, err, status = Open3.capture3("cargo", "check", "-q", chdir: out)
+      _o, err, status = Open3.capture3("cargo", "check", "-q", "--locked", chdir: out)
       assert status.success?, "cargo check refused the emitted crate:\n#{err}"
 
       # The server checks the file before it serves: an entry gone, or a TypedDict field changed since the build,
@@ -219,27 +219,27 @@ class TestFileHook < Minitest::Test
       dir = File.dirname(file)
       gone = File.join(dir, "gone.py")
       File.write(gone, PY.sub(/^def shout.*\z/m, ""))
-      _o, err, status = Open3.capture3({ "S_SCRIPTS" => gone }, "cargo", "run", "-q", chdir: out, stdin_data: "")
+      _o, err, status = Open3.capture3({ "S_SCRIPTS" => gone }, "cargo", "run", "-q", "--locked", chdir: out, stdin_data: "")
       assert_equal 2, status.exitstatus, err
       assert_match(/has no top-level `def shout\(` any more/, err)
 
       retyped = File.join(dir, "retyped.py")
       File.write(retyped, PY.sub("x: float | None", "x: str"))
-      _o, err, status = Open3.capture3({ "S_SCRIPTS" => retyped }, "cargo", "run", "-q", chdir: out, stdin_data: "")
+      _o, err, status = Open3.capture3({ "S_SCRIPTS" => retyped }, "cargo", "run", "-q", "--locked", chdir: out, stdin_data: "")
       assert_equal 2, status.exitstatus, err
       assert_match(/field `x` of PlaceArgs changed \(was `x: float \| None`, now `x: str`\)/, err)
 
       # A later def of the same name is the one Python calls, so it is the one compared.
       shadowed = File.join(dir, "shadowed.py")
       File.write(shadowed, "#{PY}\n\ndef place(args: PlaceArgs, extra: int) -> dict:\n    return {}\n")
-      _o, err, status = Open3.capture3({ "S_SCRIPTS" => shadowed }, "cargo", "run", "-q", chdir: out, stdin_data: "")
+      _o, err, status = Open3.capture3({ "S_SCRIPTS" => shadowed }, "cargo", "run", "-q", "--locked", chdir: out, stdin_data: "")
       assert_equal 2, status.exitstatus, err
       assert_match(/`def place` in .* changed since the server was built/, err)
 
       # While it runs, each read re-checks: an entry removed after startup fails the next call by name.
       live = File.join(dir, "live.py")
       File.write(live, PY)
-      stdin, stdout, _stderr, wait = Open3.popen3({ "S_SCRIPTS" => live }, "cargo", "run", "-q", chdir: out)
+      stdin, stdout, _stderr, wait = Open3.popen3({ "S_SCRIPTS" => live }, "cargo", "run", "-q", "--locked", chdir: out)
       begin
         io = [stdin, stdout]
         rpc(io, 1, "initialize", { "protocolVersion" => "2025-06-18", "capabilities" => {}, "clientInfo" => { "name" => "t", "version" => "0" } })

@@ -14,7 +14,7 @@ class TestNilLiteral < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
   SRC = <<~RB
-    server "s", version: "0.1.0" do
+    mcp "s", version: "0.1.0" do
       params :P do
         field :n, :i64
       end
@@ -36,7 +36,7 @@ class TestNilLiteral < Minitest::Test
 
   def test_a_nil_arm_emits_some_and_none
     Dir.mktmpdir do |dir|
-      file = File.join(dir, "s.rmcp.rb")
+      file = File.join(dir, "s.rbst")
       File.write(file, SRC)
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "check", file)
       assert status.success?, err

@@ -8,11 +8,11 @@ fail() { echo "FAIL: $1"; exit 1; }
 init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}'
 inited='{"jsonrpc":"2.0","method":"notifications/initialized"}'
 describe='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"describe","arguments":{}}}'
-run() { { printf '%s\n%s\n%s\n' "$init" "$inited" "$describe"; sleep 3; } | (cd "$dir" && env "$@" cargo run -q); }
+run() { { printf '%s\n%s\n%s\n' "$init" "$inited" "$describe"; sleep 3; } | (cd "$dir" && env "$@" cargo run -q --locked); }
 
 # a required setting that is missing stops the server before it answers anything, and the message names the variable
 set +e
-msg=$( (cd "$dir" && env -u CONFIGKIT_API_KEY cargo run -q 2>&1 >/dev/null </dev/null) ); code=$?
+msg=$( (cd "$dir" && env -u CONFIGKIT_API_KEY cargo run -q --locked 2>&1 >/dev/null </dev/null) ); code=$?
 set -e
 [ "$code" = 2 ] || fail "a missing required setting should exit with 2, got $code: $msg"
 printf '%s\n' "$msg" | grep -qF 'CONFIGKIT_API_KEY  (api_key: the key the upstream API wants)' || fail "the message names the variable and what it is for: $msg"
@@ -20,7 +20,7 @@ printf '%s\n' "$msg" | grep -qF 'CONFIGKIT_REGION' && fail "a setting with a def
 printf '%s\n' "$msg" | grep -qF 'CONFIGKIT_LABEL' && fail "an optional setting is never missing: $msg"
 # an empty value counts as not set
 set +e
-(cd "$dir" && env CONFIGKIT_API_KEY= cargo run -q >/dev/null 2>&1 </dev/null); code=$?
+(cd "$dir" && env CONFIGKIT_API_KEY= cargo run -q --locked >/dev/null 2>&1 </dev/null); code=$?
 set -e
 [ "$code" = 2 ] || fail "an empty required setting should exit with 2, got $code"
 

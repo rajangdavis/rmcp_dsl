@@ -16,7 +16,7 @@ EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
 
 # A helper with a nil-able parameter: the tool passes `s.index("/")`, which may be nil.
 NILABLE_PARAM_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :P do
       field :s, :string
     end
@@ -36,7 +36,7 @@ RB
 
 # A helper with a keyword parameter, called explicitly and left out for its default.
 KEYWORD_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :P do
       field :s, :string
     end
@@ -56,7 +56,7 @@ RB
 
 # A list of floats: sum, min, sort and include?.
 FLOAT_LIST_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :P do
       field :xs, :f64_list
     end
@@ -71,7 +71,7 @@ RB
 
 # An optional nested object read with Ruby safe navigation.
 SAFE_NAV_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :Address do
       field :city, :string
       field :zip, :string
@@ -90,7 +90,7 @@ RB
 
 # A list of another params struct: iterate it, map it to strings, and read the first element with safe navigation.
 OBJECT_LIST_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :Address do
       field :city, :string
       field :zip, :string
@@ -110,7 +110,7 @@ RB
 
 # A map of another params struct: index it, iterate the values and select by a field, reading fields with &..
 MAP_OF_OBJECTS_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :Address do
       field :city, :string
       field :zip, :string
@@ -130,7 +130,7 @@ RB
 
 # A map of maps: nested indexing, values as a list of maps, and select/merge preserving the value type.
 MAP_OF_MAPS_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     params :P do
       field :grid, map(map(:i64)), min_items: 1, max_items: 3
     end
@@ -147,7 +147,7 @@ RB
 # An async rust_fn: `rust_fn ... async: true` declares the injected `async fn`, and the tool body that
 # calls it is compiled async and awaits it (`rust(:double, n).await`).
 ASYNC_PROBE = <<~'RB'
-  server "probe", version: "0.1.0" do
+  mcp "probe", version: "0.1.0" do
     rust_item <<~'RS'
       async fn double(x: i64) -> i64 {
           std::future::ready(()).await;
@@ -312,7 +312,7 @@ def server_for(body)
   feature << "  feature :roots\n" if code.match?(/\broots\b/)
   feature << "  feature :sampling\n" if code.match?(/\bsample\b/)
   <<~RB
-    server "probe", version: "0.1.0" do
+    mcp "probe", version: "0.1.0" do
     #{feature}  params :P do
         field :s, :string
         field :n, :i32

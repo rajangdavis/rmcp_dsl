@@ -19,7 +19,7 @@ compiler will accept: no Sorbet or ruby-lsp is needed for it, and it works on un
   or the fragment is open, and the server file also marks the `use_dsl` line that brings the failing fragment in.
   A fragment opened on its own is checked through its server file, found in the fragment's folder or up to four
   above it (not above a `.git` folder); with none, it says so. Go to definition follows a `use_dsl` path, and a
-  helper or params name to the fragment that declares it; inside `fragment do` completion offers what `server`
+  helper or params name to the fragment that declares it; inside `fragment dsl: :mcp do` completion offers what a server file's `mcp`
   takes. The outline lists each `use_dsl`.
 - **Binding records** (`field :text, String` in a binding's `Opaque` class): completion after a dot on a record
   offers its fields, go to definition goes from `row.text` to the `field` line and from `Rows::Row` to the `class`
@@ -29,7 +29,7 @@ compiler will accept: no Sorbet or ruby-lsp is needed for it, and it works on un
   names in scope, keyword arguments, symbol values (`:string`, `transport :http`, declared `params:` names) and
   declaration snippets. It works on lines that do not compile yet.
 
-Name DSL files `*.rmcp.rb` (the compiler accepts any path) and attach the server to that file type, language
+Name DSL files `*.rbst` (the compiler accepts any path) and attach the server to that file type, language
 Ruby for highlighting, command `rmcp_dsl lsp`, no arguments, stdio. The same data is available to agents without a
 server: `rmcp_dsl check FILE --format json --types`. ruby-lsp cannot do this (as of 0.26 its hover never fires on
 local variables, and add-ons have no inlay hint or diagnostic hooks), which is why this is a separate server.

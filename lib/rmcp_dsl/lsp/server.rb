@@ -83,10 +83,7 @@ module RmcpDsl
         send_message(jsonrpc: "2.0", id: message["id"], error: { code: INTERNAL_ERROR, message: e.message }) if message.key?("id")
       end
 
-      def uri_to_path(uri)
-        rest = uri.sub(%r{\Afile://[^/]*}, "")
-        rest.gsub(/(?:%\h\h)+/) { |m| [m.delete("%")].pack("H*").force_encoding(Encoding::UTF_8) }
-      end
+      def uri_to_path(uri) = R2rCore::Lsp::Uri.to_path(uri)
 
       private
 
@@ -212,7 +209,7 @@ module RmcpDsl
       def refresh_dependents(changed_uri)
         @documents.each do |uri, _doc|
           next if uri == changed_uri
-          next unless uri_to_path(uri).end_with?(".rmcp.rb")
+          next unless uri_to_path(uri).end_with?(".rbst")
 
           refreshed = analyse(uri)
           @documents[uri] = refreshed
@@ -246,16 +243,9 @@ module RmcpDsl
 
       # text is the diagnostic's line, for the UTF-16 columns.
       def lsp_diagnostic(text, diag)
-        {
-          range: {
-            start: { line: diag.line - 1, character: Position.to_lsp(text, diag.col) },
-            end: { line: diag.line - 1, character: Position.to_lsp(text, diag.end_col) }
-          },
-          severity: diag.severity,
-          source: "rmcp_dsl",
-          message: diag.message,
-          data: { suggestions: diag.suggestions }
-        }
+        R2rCore::Lsp::Diagnostics.from_position(text: text, line: diag.line, col: diag.col, end_col: diag.end_col,
+                                                severity: diag.severity, source: "rmcp_dsl", message: diag.message,
+                                                data: { suggestions: diag.suggestions })
       end
 
       # The analysis for the open version, or a fresh one from disk for a document that is not open.

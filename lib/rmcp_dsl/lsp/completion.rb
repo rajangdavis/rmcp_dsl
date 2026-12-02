@@ -39,17 +39,32 @@ module RmcpDsl
                    "reverse" => :self, "to_a" => :self, "each" => :self, "select" => :self, "reject" => :self,
                    "tally" => [:map, :i64] }.freeze
       LIST_BLOCKS = %w[map each select reject find any? all? count].freeze
+      # The body built-ins offered as snippets, by name, in the order they are listed: [detail, insert, the `feature`
+      # that gates it (or nil)]. A name the body surface does not register is not offered. The rest of the surface's calls
+      # have no completion (UNCOMPLETED); test_every_surface_builtin_is_completed_or_listed_as_not keeps the two lists whole.
+      BUILTIN_COMPLETIONS = {
+        progress: ["send an MCP progress notification", "progress($1)", nil],
+        elicit: ["ask the client for input (elicitation)", "elicit($1, schema: {$2})", nil],
+        hide_tool: ["hide a tool from tools/list until show_tool runs", "hide_tool(:$1)", nil],
+        show_tool: ["show a hidden tool in tools/list again", "show_tool(:$1)", nil],
+        log: ["send an MCP logging notification (deprecated)", "log(:info, $1)", "logging"],
+        roots: ["ask the client for its roots (deprecated)", "roots()", "roots"],
+        sample: ["ask the client's LLM for a completion (deprecated)", "sample($1, max_tokens: $2)", "sampling"]
+      }.freeze
+      UNCOMPLETED = %i[result setting file_text file_path entry entry_args text blob image audio resource_link
+                       embedded_text embedded_blob].freeze
+
       KEYWORDS = %w[if unless else elsif end case when raise return true false nil].freeze
 
       DOCS = {
-        "server" => "The server: name, version and everything it offers", "params" => "A struct of tool arguments",
-        "output" => "A structured result a tool may build", "field" => "One field of a params or output struct",
-        "tool" => "A tool the server offers", "helper" => "A typed function that bodies can call",
-        "prompt" => "A prompt the server offers", "resource" => "A resource the server offers",
-        "body" => "The Ruby-subset body that computes the result", "message" => "One message of a prompt conversation",
-        "complete" => "A block that offers completion values for a prompt or resource template argument",
-        "transport" => "How the server talks: :stdio or :http",
-        "feature" => "A backend feature the server declares it uses"
+        "mcp" => "Top-level MCP server declaration", "params" => "Typed input parameters struct",
+        "output" => "Typed structured tool output", "field" => "Field of a params or output struct",
+        "tool" => "MCP tool declaration", "helper" => "Typed helper function callable from bodies",
+        "prompt" => "MCP prompt declaration", "resource" => "MCP resource or template declaration",
+        "body" => "Restricted Ruby body block", "message" => "Single message in a multi-turn prompt",
+        "complete" => "Argument completion block for a prompt or resource template",
+        "transport" => "Server transport (:stdio or :http)",
+        "feature" => "Optional backend capability declaration"
       }.freeze
 
       module_function
@@ -169,7 +184,7 @@ module RmcpDsl
       class Query
         BODY_KINDS = %i[body message complete helper].freeze
         OWNERS = %i[tool prompt resource].freeze
-        HEADS = %w[server params output tool helper prompt resource body message complete].freeze
+        HEADS = %w[mcp params output tool helper prompt resource body message complete].freeze
         BODY_HEAD = /\A\s*(body|message\b[^|]*|complete\b[^|]*|helper\b[^|]*)\s+do\s*\|([^|]*)\z/
         FIELD_DECL = /\A\s*field\s+:(\w+)\s*,\s*(:\w+|(?:map|list)\((?:[^()]|\((?:[^()])*\))*\))(.*)\z/
         LEADING_OPENERS = /\A\s*(?:if|unless|while|until|case|begin|def|class|module)\b/
@@ -230,13 +245,13 @@ module RmcpDsl
           { "path" => m[1], "entries" => m[2].split }
         end
 
-        # The paths a use_dsl string may name: the *.rmcp.rb files in this file's folder and up to two folders below
+        # The paths a use_dsl string may name: the *.rbst files in this file's folder and up to two folders below
         # it (not deeper, so a build folder is not walked), as written relative to it, without this file. Fragments
         # are what it includes, so they sort first.
         def dsl_path_items(typed)
           dir = File.dirname(File.expand_path(@a.path))
           me = File.expand_path(@a.path)
-          rels = Dir.glob(%w[*.rmcp.rb */*.rmcp.rb */*/*.rmcp.rb], base: dir).sort.first(MAX_DSL_PATHS).reject { |rel| File.join(dir, rel) == me }
+          rels = Dir.glob(%w[*.rbst */*.rbst */*/*.rbst], base: dir).sort.first(MAX_DSL_PATHS).reject { |rel| File.join(dir, rel) == me }
           items = rels.map do |rel|
             fragment = Lsp::Fragments.fragment?(Lsp::Fragments.read(File.join(dir, rel)).to_s)
             item(rel, :file, fragment ? "fragment" : "DSL file", sort: fragment ? "1" : "2")
@@ -275,8 +290,8 @@ module RmcpDsl
                 stack.pop
               else
                 head = s[/\A\s*(\w+)\b(?!:)/, 1]
-                # a use_dsl fragment holds what a server holds, so inside it the server's calls are offered
-                kind = head == "fragment" ? :server : (HEADS.include?(head) ? head.to_sym : :block)
+                # inside a `fragment dsl: :mcp` block, offer what an mcp block offers
+                kind = head == "fragment" ? :mcp : (HEADS.include?(head) ? head.to_sym : :block)
                 stack << { kind: kind, line: idx, text: raw, params: params }
               end
             end
@@ -698,27 +713,16 @@ module RmcpDsl
           end
           # the request-context built-ins, only where the compiler allows them: a tool body
           if owner_entry && owner_entry[:kind] == :tool
-            list += Body::CONTEXT_BUILTINS.map do |n, (_, t)|
+            list += BODY_SURFACE.context.map do |n, (_, t)|
               item(n.to_s, :function, "request context → #{Completion.display(t)}", sort: "1")
             end
-            # `progress` is a statement, so offer it with a placeholder value rather than as a bare name
-            list += [item("progress", :function, "send an MCP progress notification", insert: "progress($1)", snippet: true, sort: "1")]
-            # `elicit` is a value, so offer the call with its message and schema placeholders
-            list += [item("elicit", :function, "ask the client for input (elicitation)", insert: "elicit($1, schema: {$2})", snippet: true, sort: "1")]
-            # hide_tool(:name) / show_tool(:name) are statements that change the advertised tool list at run time
-            list += [item("hide_tool", :function, "hide a tool from tools/list until show_tool runs", insert: "hide_tool(:$1)", snippet: true, sort: "1")]
-            list += [item("show_tool", :function, "show a hidden tool in tools/list again", insert: "show_tool(:$1)", snippet: true, sort: "1")]
-            # `log` is a statement gated by `feature :logging`, so offer it only when the file declares it
-            if declared_features.include?("logging")
-              list += [item("log", :function, "send an MCP logging notification (deprecated)", insert: "log(:info, $1)", snippet: true, sort: "1")]
-            end
-            # `roots` is a value gated by `feature :roots`, so offer it only when the file declares it
-            if declared_features.include?("roots")
-              list += [item("roots", :function, "ask the client for its roots (deprecated)", insert: "roots()", snippet: true, sort: "1")]
-            end
-            # `sample` is a value gated by `feature :sampling`, so offer it only when the file declares it
-            if declared_features.include?("sampling")
-              list += [item("sample", :function, "ask the client's LLM for a completion (deprecated)", insert: "sample($1, max_tokens: $2)", snippet: true, sort: "1")]
+            # the surface's calls and statements that have a completion (BUILTIN_COMPLETIONS), each offered with a
+            # placeholder call rather than as a bare name, and a gated one only when the file declares its feature
+            list += BUILTIN_COMPLETIONS.filter_map do |name, (detail, insert, feature)|
+              next unless BODY_SURFACE.builtin_names.include?(name)
+              next if feature && !declared_features.include?(feature)
+
+              item(name.to_s, :function, detail, insert: insert, snippet: true, sort: "1")
             end
           end
           list += KEYWORDS.map { |k| item(k, :keyword, "keyword", sort: "2") }
@@ -850,13 +854,14 @@ module RmcpDsl
           when :fieldtype then ":${#{num}|#{(TYPES.keys + FIELD_LISTS).join(',')}|}"
           when :bool then "${#{num}|true,false|}"
           when :uint, :num then "${#{num}:0}"
+          when :port then "${#{num}:0}"
           when :htypes, :types then "[:${#{num}:string}]"
           when :strs then "[\"${#{num}}\"]"
           else "${#{num}}"
           end
         end
 
-        KIND_TEXT = { str: "string", bool: "true or false", camel: "a params/output name", uint: "integer", num: "number",
+        KIND_TEXT = { str: "string", bool: "true or false", camel: "a params/output name", uint: "integer", port: "integer or setting(:name)", num: "number",
                       strs: "list of strings", htypes: "list of types", types: "list of types", lit: "literal",
                       snake: "snake_case name", fieldtype: "field type", helper_kw: "keyword parameters",
                       snakes: "list of snake_case names", file_checks: "list of checks" }.freeze

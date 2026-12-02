@@ -9,7 +9,7 @@ module RmcpDsl
   # 0-based UTF-16 columns. Everything below Server works in compiler positions; Position converts at the edge.
   module Lsp
     autoload :Sources, File.expand_path("lsp/sources", __dir__)
-    autoload :Position, File.expand_path("lsp/position", __dir__)
+    Position = R2rCore::Lsp::Position
     autoload :Analysis, File.expand_path("lsp/analysis", __dir__)
     autoload :Server, File.expand_path("lsp/server", __dir__)
     autoload :Hover, File.expand_path("lsp/hover", __dir__)

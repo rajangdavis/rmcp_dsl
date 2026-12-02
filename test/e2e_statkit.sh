@@ -13,7 +13,7 @@ out=$( { printf '%s\n%s\n' "$init" "$inited"
          call 4 'B,A'
          call 5 ','
          call 6 ''
-         sleep 3; } | (cd "$dir" && cargo run -q) )
+         sleep 3; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-260
 
 fail() { echo "FAIL: $1"; exit 1; }

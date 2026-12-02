@@ -6,14 +6,14 @@ require "optparse"
 require "fileutils"
 require "rmcp_dsl"
 
-# rmcp_dsl check FILE.rb [--format json]       validate only; write nothing
-# rmcp_dsl build FILE.rb [-o DIR] [--release] [--emit-only]
+# rmcp_dsl check FILE.rbst [--format json]       validate only; write nothing
+# rmcp_dsl build FILE.rbst [-o DIR] [--release] [--emit-only]
 #                                              write the crate, then cargo build it
-# rmcp_dsl run FILE.rb [-o DIR] [--release]    build, then start the server on stdio
-# rmcp_dsl FILE.rb -o DIR | --dump-ir | --check   the original form, kept as is
+# rmcp_dsl run FILE.rbst [-o DIR] [--release]    build, then start the server on stdio
+# rmcp_dsl FILE.rbst -o DIR | --dump-ir | --check   the original form, kept as is
 # rmcp_dsl rbi FILE... [-o DIR]               write DIR/dsl_helpers.rbi (default sorbet/rbi/rmcp_dsl): Sorbet signatures for the helpers
 # rmcp_dsl init NAME [-o DIR] [--force] [--no-bindings]
-#                                              write NAME.rmcp.rb and a bindings/ folder
+#                                              write NAME.rbst and a bindings/ folder
 SUBCOMMANDS = %w[check build run init skill rbi lsp].freeze
 
 cmd = SUBCOMMANDS.include?(ARGV.first) ? ARGV.shift : nil
@@ -28,20 +28,20 @@ force = false
 no_bindings = false
 print_inputs = false
 parser = OptionParser.new do |o|
-  o.banner = "usage: rmcp_dsl check FILE.rb [--format json]\n" \
-             "       rmcp_dsl build FILE.rb [-o DIR] [--release] [--emit-only]\n" \
-             "       rmcp_dsl run FILE.rb [-o DIR] [--release]\n" \
+  o.banner = "usage: rmcp_dsl check FILE.rbst [--format json]\n" \
+             "       rmcp_dsl build FILE.rbst [-o DIR] [--release] [--emit-only]\n" \
+             "       rmcp_dsl run FILE.rbst [-o DIR] [--release]\n" \
              "       rmcp_dsl init NAME [-o DIR] [--force] [--no-bindings]\n" \
              "       rmcp_dsl skill [-o DIR]\n" \
              "       rmcp_dsl rbi FILE... [-o DIR]\n" \
-             "       rmcp_dsl FILE.rb -o DIR   |   rmcp_dsl FILE.rb --dump-ir   |   rmcp_dsl FILE.rb --check"
+             "       rmcp_dsl FILE.rbst -o DIR   |   rmcp_dsl FILE.rbst --dump-ir   |   rmcp_dsl FILE.rbst --check"
   o.on("-o", "--out DIR", "write DIR/Cargo.toml and DIR/src/main.rs (build, run: default build/NAME; skill: parent of the rmcp-dsl/ skill folder, default .; rbi: the folder for dsl_helpers.rbi, default sorbet/rbi/rmcp_dsl)") { |v| out = v }
   o.on("--version", "print the rmcp_dsl version and the rmcp version it generates servers for") { puts "rmcp_dsl #{RmcpDsl::VERSION} (generates servers for rmcp #{RmcpDsl::RMCP_VERSION})"; exit }
   o.on("--dump-ir", "print the IR as JSON, write nothing") { dump = true }
   o.on("--check", "validate only: parse, type-check, report notifications; write nothing") { check = true }
   o.on("--release", "build, run: pass --release to cargo") { release = true }
   o.on("--emit-only", "build: write the crate and stop before cargo") { emit_only = true }
-  o.on("--force", "init: overwrite NAME.rmcp.rb if it already exists") { force = true }
+  o.on("--force", "init: overwrite NAME.rbst if it already exists") { force = true }
   o.on("--no-bindings", "init: do not create a bindings/ folder") { no_bindings = true }
   o.on("--format FMT", %w[text json], "check: text (default) or json, one document on stdout") { |v| format = v }
   o.on("--types", "check --format json: add `types`, the inferred type of every parameter, local and expression") { types = true }
@@ -70,7 +70,7 @@ when "check"
   check = true
 when "build"
   abort parser.to_s if dump || check || json
-  out ||= File.join("build", File.basename(file, ".rb"))
+  out ||= File.join("build", File.basename(file, ".rbst"))
 when "rbi"
   abort parser.to_s if dump || check || release || emit_only || json
 when "skill"
@@ -80,7 +80,7 @@ when "init"
   out ||= "."
 when "run"
   abort parser.to_s if dump || check || emit_only || json
-  out ||= File.join("build", File.basename(file, ".rb"))
+  out ||= File.join("build", File.basename(file, ".rbst"))
 else
   abort parser.to_s if ([out, dump, check].count { |m| m } != 1 && !print_inputs) || release || emit_only || json
 end
@@ -90,7 +90,7 @@ abort parser.to_s if print_inputs && (json || %w[init skill rbi lsp].include?(cm
 def init_source(name)
   <<~RUBY
     # typed: true
-    server #{name.inspect}, version: "0.1.0" do
+    mcp #{name.inspect}, version: "0.1.0" do
       params :EchoParams do
         field :message, :string, description: "Text to echo back"
       end
@@ -104,14 +104,6 @@ def init_source(name)
       transport :stdio
     end
   RUBY
-end
-
-def write_crate(ir, file, out)
-  RmcpDsl::Emit.files(ir, file).each do |rel, text|
-    path = File.join(out, rel)
-    FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, text)
-  end
 end
 
 # "FILE:LINE:COL: message" -> fields, for editors; anything else keeps just the message.
@@ -159,7 +151,7 @@ if cmd == "init"
   end
 
   begin
-    path = File.join(out, "#{name}.rmcp.rb")
+    path = File.join(out, "#{name}.rbst")
     if File.exist?(path) && !force
       warn "rmcp_dsl: #{path} already exists; pass --force to overwrite"
       exit 1
@@ -184,6 +176,10 @@ if cmd == "init"
 end
 
 begin
+  if cmd == "build" && !(print_inputs || dump || check || json || types) # the same code `r2r build` runs
+    exit 1 unless RmcpDsl.build(file, out: out, emit_only: emit_only, release: release)
+    exit
+  end
   collector = RmcpDsl::TypeNames::Collector.new(file) if types
   ir = RmcpDsl.read(file, types: collector)
   if print_inputs
@@ -203,21 +199,15 @@ begin
       puts "#{file}: ok"
     end
   else
-    write_crate(ir, file, out)
-    # A build dir inside another cargo workspace would be claimed as a member; an empty
-    # [workspace] table keeps the crate standalone. Only build and run add it, so -o output
-    # stays exactly what the e2e scripts build.
-    if cmd
-      File.open(File.join(out, "Cargo.toml"), "a") { |f| f.puts "", "[workspace]" }
-    end
+    locked = RmcpDsl.emit_crate(ir, file, out, workspace: !cmd.nil?)
   end
   RmcpDsl::Notify.report unless json
-  if (cmd == "build" && !emit_only) || cmd == "run"
+  if cmd == "run"
     # Errors in generated code are reported at the DSL line that produced them.
-    exit 1 unless RmcpDsl::CargoBuild.run(out, release: release)
+    exit 1 unless RmcpDsl::CargoBuild.run(out, release: release, locked: locked)
     # run replaces this process so the server owns stdin and stdout; the build above makes
-    # this a no-op rebuild.
-    exec("cargo", "run", "--quiet", *("--release" if release), chdir: out) if cmd == "run"
+    # this a no-op rebuild. A release run stays under cargo auditable so the binary keeps its dependency list.
+    exec("cargo", *(release ? %w[auditable run] : %w[run]), "--quiet", *locked, *("--release" if release), chdir: out) if cmd == "run"
   end
 rescue RmcpDsl::CompileError => e
   if json

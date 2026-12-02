@@ -12,7 +12,7 @@ require "tmpdir"
 class TestHttpAuth < Minitest::Test
   def source(transport, settings)
     <<~RB
-      server "authed", version: "0.1.0" do
+      mcp "authed", version: "0.1.0" do
       #{settings.map { |s| "  #{s}" }.join("\n")}
         params :P do
           field :t, :string
@@ -29,11 +29,67 @@ class TestHttpAuth < Minitest::Test
 
   def emit(transport, settings = [])
     Dir.mktmpdir("http-auth") do |dir|
-      path = File.join(dir, "authed.rmcp.rb")
+      path = File.join(dir, "authed.rbst")
       File.write(path, source(transport, settings))
       RmcpDsl::Notify.reset!
       return RmcpDsl::Emit.files(RmcpDsl.read(path), path)["src/main.rs"]
     end
+  end
+
+  def client(part)
+    Dir.mktmpdir("http-auth") do |dir|
+      path = File.join(dir, "authed.rbst")
+      File.write(path, source("transport :http, port: 8765", []))
+      return RmcpDsl::Emit.client(RmcpDsl.read(path), [], bin: "duo", part: part)[:source]
+    end
+  end
+
+  def test_the_client_reads_the_part_s_address_variable_and_keeps_the_port_as_default
+    rs = client("indexer")
+    assert_includes rs, %q(const ADDR_VAR: &str = "INDEXER_ADDR";)
+    assert_includes rs, %q(const DEFAULT_ADDR: &str = "127.0.0.1:8765";)
+    assert_includes rs, %q(crate::settings::resolve("indexer-addr", flag, ADDR_VAR, env.as_deref(), Some(DEFAULT_ADDR)))
+    assert_includes rs, "pub fn set_addr(flag: Option<String>)"
+    assert_includes rs, %q(Ok(value) if !value.is_empty() => Some(value))
+    assert_includes rs, %q(eprintln!("{BIN}: {warning}");)
+    refute_includes rs, "AUTH_VAR"
+  end
+
+  def test_the_client_carries_the_provider_s_bearer_setting_when_auth_setting_is_declared
+    Dir.mktmpdir("http-auth") do |dir|
+      path = File.join(dir, "authed.rbst")
+      File.write(path, source("transport :http, port: 8765, auth_setting: :tok", ['setting :tok, env: "RAJ_MCP_TOKEN", secret: true']))
+      rs = RmcpDsl::Emit.client(RmcpDsl.read(path), [], bin: "duo", part: "daemon")[:source]
+      assert_includes rs, %q(const AUTH_VAR: &str = "RAJ_MCP_TOKEN";)
+      assert_includes rs, "std::env::var(AUTH_VAR)"
+      assert_includes rs, ".auth_header(token)"
+    end
+  end
+
+  def test_the_client_of_a_contract_part_has_no_default_address_and_exits_with_one_line
+    ops = [{ name: "add", about: "Add", input: [{ name: "a", type: "i32", optional: false }], source: "app.rb:5" }]
+    client = RmcpDsl::Emit.client(nil, ops, bin: "multi", part: "calculator")
+    assert_nil client[:default_addr]
+    rs = client[:source]
+    assert_includes rs, %q(const ADDR_VAR: &str = "CALCULATOR_ADDR";)
+    assert_includes rs, %q(const SERVER: &str = "calculator";)
+    refute_includes rs, "DEFAULT_ADDR"
+    refute_includes rs, "127.0.0.1"
+    assert_includes rs, %q(crate::settings::resolve("calculator-addr", flag, ADDR_VAR, env.as_deref(), None))
+    assert_includes rs, %q(eprintln!("{BIN}: {message} to reach part calculator");)
+    assert_includes rs, "std::process::exit(1)"
+    assert_includes rs, "pub async fn add(a: i32)"
+  end
+
+  def test_the_client_takes_a_list_of_strings_or_of_integers
+    ops = [{ name: "tag", about: "Tag", source: "app.rb:5",
+             input: [{ name: "names", type: "string_list", optional: false }, { name: "counts", type: "i64_list", optional: true }] }]
+    rs = RmcpDsl::Emit.client(nil, ops, bin: "multi", part: "notes")[:source]
+    assert_includes rs, "pub async fn tag(names: Vec<String>, counts: Option<Vec<i64>>)"
+    assert_includes rs, %q(args.insert("names".to_string(), serde_json::json!(names));)
+    bad = [{ name: "tag", about: "Tag", source: "app.rb:5", input: [{ name: "at", type: "map(i64)", optional: false }] }]
+    e = assert_raises(R2rCore::Dialects::Error) { RmcpDsl::Emit.client(nil, bad, bin: "multi", part: "notes") }
+    assert_includes e.message, "the client cannot take field `at` of type `map(i64)`"
   end
 
   OAUTH = ['setting :iss, env: "ISS"', 'setting :aud, env: "AUD"'].freeze
@@ -95,9 +151,67 @@ class TestHttpAuth < Minitest::Test
     end
   end
 
-  def test_oauth_adds_the_crates_it_uses
+  PORT_SETTING = ['setting :port, env: "MCP_PORT", default: 8765, type: :i64'].freeze
+
+  def refused(transport, settings)
+    Dir.mktmpdir("http-auth") do |dir|
+      path = File.join(dir, "authed.rbst")
+      File.write(path, source(transport, settings))
+      RmcpDsl::Notify.reset!
+      return assert_raises(RmcpDsl::CompileError) { RmcpDsl.read(path) }.message
+    end
+  end
+
+  def test_a_literal_port_binds_as_before_and_emits_no_port_reader
+    rs = emit("transport :http, port: 8765")
+    assert_includes rs, "8765"
+    refute_includes rs, "http_port"
+  end
+
+  def test_a_setting_port_is_read_from_its_variable_with_the_default_and_a_friendly_error
+    rs = emit("transport :http, port: setting(:port)", PORT_SETTING)
+    assert_includes rs, 'std::env::var("MCP_PORT")'
+    assert_includes rs, "8765"
+    assert_includes rs, "not a port number"
+    assert_includes rs, "{port}"
+    refute_includes rs, "struct Settings"
+    refute_includes rs, "crate::settings"
+  end
+
+  def test_a_setting_port_error_prints_the_declaration_line_and_a_fix_after_the_first_line
+    rs = emit("transport :http, port: setting(:port)", PORT_SETTING)
+    assert_includes rs, 'not a port number (0 to 65535): {value}{}", "MCP_PORT", "\n  --> authed.rbst:'
+    assert_includes rs, '| setting :port, env: \"MCP_PORT\", default: 8765, type: :i64'
+    assert_includes rs, "= fix: MCP_PORT=8765"
+  end
+
+  def test_a_setting_port_records_the_default_and_the_setting_in_the_ir
     ir = Dir.mktmpdir("http-auth") do |dir|
-      path = File.join(dir, "authed.rmcp.rb")
+      path = File.join(dir, "authed.rbst")
+      File.write(path, source("transport :http, port: setting(:port)", PORT_SETTING))
+      RmcpDsl::Notify.reset!
+      RmcpDsl.read(path)
+    end
+    srv = ir["server"] || ir
+    assert_equal 8765, srv["port"]
+    assert_equal "port", srv["port_setting"]
+    assert(ir["settings"].any? { |s| s["name"] == "port" })
+  end
+
+  def test_a_setting_port_that_cannot_be_a_port_is_refused
+    t = "transport :http, port: setting(:port)"
+    refused(t, [])
+    refused(t, ['setting :port, env: "MCP_PORT", default: 8765'])
+    refused(t, ['setting :port, env: "MCP_PORT", type: :i64'])
+    refused(t, ['setting :port, env: "MCP_PORT", default: 70_000, type: :i64'])
+    refused("transport :http, port: setting(:port, :other)", PORT_SETTING)
+    refused('transport :http, port: "8765"', [])
+  end
+
+  def test_oauth_adds_the_crates_it_uses
+
+    ir = Dir.mktmpdir("http-auth") do |dir|
+      path = File.join(dir, "authed.rbst")
       File.write(path, source("transport :http, port: 8765, oauth_issuer: :iss, oauth_audience: :aud", OAUTH))
       RmcpDsl::Notify.reset!
       RmcpDsl.read(path)

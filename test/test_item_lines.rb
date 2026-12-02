@@ -10,7 +10,7 @@ require "tmpdir"
 
 class TestItemLines < Minitest::Test
   SOURCE = <<~'RB'
-    server "lines", version: "0.1.0" do
+    mcp "lines", version: "0.1.0" do
       rust_item <<~'RS'
         fn one(x: i64) -> i64 { x + 1 }
       RS
@@ -38,7 +38,7 @@ class TestItemLines < Minitest::Test
 
   def read_source(source)
     Dir.mktmpdir("item-lines") do |dir|
-      path = File.join(dir, "lines.rmcp.rb")
+      path = File.join(dir, "lines.rbst")
       File.write(path, source)
       RmcpDsl::Notify.reset!
       return RmcpDsl.read(path)

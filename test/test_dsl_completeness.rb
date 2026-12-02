@@ -10,8 +10,8 @@ require "rmcp_dsl"
 
 class TestDslCompleteness < Minitest::Test
   C = "<C>"
-  PATH = File.expand_path("../examples/completeness.rmcp.rb", __dir__) # under examples/ so bindings resolve
-  OPEN = "server \"t\", version: \"0.1.0\" do\n  params :P do\n    field :a, :string\n  end\n"
+  PATH = File.expand_path("../examples/completeness.rbst", __dir__) # under examples/ so bindings resolve
+  OPEN = "mcp \"t\", version: \"0.1.0\" do\n  params :P do\n    field :a, :string\n  end\n"
   SAMPLE = { str: "\"x\"", snake: ":x", camel: ":P", fieldtype: ":string", uint: "1", num: "1" }.freeze
   FIX = "add it in lib/rmcp_dsl/docs.rb (and, for completion, lib/rmcp_dsl/lsp/completion.rb)"
 
@@ -30,7 +30,7 @@ class TestDslCompleteness < Minitest::Test
   def call_source(name, sig, kinds, tail)
     args = kinds.map { |k| k.is_a?(Array) ? ":#{k.first}" : SAMPLE.fetch(k) } + [tail]
     line = "#{name} #{args.join(', ')}"
-    name == :server ? line : "#{OPEN}  #{line}"
+    %i[mcp fragment].include?(name) ? line : "#{OPEN}  #{line}"
   end
 
   def each_keyword
@@ -82,7 +82,7 @@ class TestDslCompleteness < Minitest::Test
   end
 
   def test_completion_offers_every_call_in_its_context
-    starts = { top: C, server: "server \"t\", version: \"0.1.0\" do\n  #{C}",
+    starts = { top: C, mcp: "mcp \"t\", version: \"0.1.0\" do\n  #{C}",
                params: "#{OPEN}  params :Q do\n    #{C}", output: "#{OPEN}  output :O do\n    #{C}",
                tool: "#{OPEN}  tool :t, params: :P, description: \"d\" do\n    #{C}",
                prompt: "#{OPEN}  prompt :t, params: :P, description: \"d\" do\n    #{C}",

@@ -1,5 +1,5 @@
 // fetchkit: fetch a URL with curl, after checking where it points.
-// Hand-written Rust loaded with `rust_file ... uses: :subprocess` (see examples/fetchkit.rb).
+// Hand-written Rust loaded with `rust_file ... uses: :subprocess` (see examples/fetchkit.rbst).
 // Every failure comes back as text starting with "error:".
 //
 // Policy: only http(s); no credentials in the URL; the host is resolved HERE and every address

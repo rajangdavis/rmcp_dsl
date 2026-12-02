@@ -72,146 +72,409 @@ module RmcpDsl
       }
     RS
 
-    # Overflow-checked integer arithmetic. Ruby integers never overflow, so rather than panic
-    # (debug) or wrap (release), a failing operation returns text that says what went wrong,
-    # where, and how to fix it. Only the operations a server actually uses are emitted (one small
-    # function per operation and type), so generated code has no unused items and rustc's
-    # dead-code warning stays a real check on this generator.
-    ARITH_ERROR = <<~'RS'
-      fn arith_error(op: &str, a: impl std::fmt::Display, b: impl std::fmt::Display, b_is_zero: bool, ty: &str, min: i128, max: i128, at: &str) -> String {
-          if b_is_zero && (op == "/" || op == "%") {
-              format!("error: division by zero at {at}: {a} {op} 0. Fix: check that the divisor is not zero before dividing, or reject that input.")
-          } else {
-              let fix = if ty == "i64" {
-                  "i64 is already the widest integer type here, so limit the input range before this operation"
-              } else {
-                  "declare the field as :i64 for a wider range, or limit the input range before this operation"
-              };
-              format!("error: integer overflow at {at}: {a} {op} {b} does not fit in {ty} ({min}..={max}). Fix: {fix}.")
-          }
-      }
-    RS
+    include R2rCore::RustSnippets
 
-    # kind => [operator shown in messages, Rust expression over a and b returning an Option].
-    # fdiv / fmod round down like Ruby; div / rem truncate like Rust (Rust::Int32 operands).
-    CHECKED_BIN = {
-      "add" => ["+", "a.checked_add(b)"],
-      "sub" => ["-", "a.checked_sub(b)"],
-      "mul" => ["*", "a.checked_mul(b)"],
-      "div" => ["/", "a.checked_div(b)"],
-      "rem" => ["%", "a.checked_rem(b)"],
-      "fdiv" => ["/", "a.checked_div(b).and_then(|q| { let r = a % b; if r != 0 && ((r < 0) != (b < 0)) { q.checked_sub(1) } else { Some(q) } })"],
-      "fmod" => ["%", "a.checked_rem(b).and_then(|r| if r != 0 && ((r < 0) != (b < 0)) { r.checked_add(b) } else { Some(r) })"]
+    # Every dependency the emitter can declare, with its Cargo.toml requirement: Cargo.toml (cargo below) and
+    # bin/vet_lock both read this one table, so they cannot drift. bin/vet_lock resolves all of it, every
+    # feature on, into VETTED_LOCK, which each generated crate is pinned to (Lockfile.pin). rmcp is separate
+    # because its features follow the server (rmcp_dep).
+    RMCP_FEATURES = %w[server transport-io transport-streamable-http-server elicitation].freeze
+    # The crates the DSL itself adds to a server's crate list (oauth, openapi); the reader reads these tables.
+    OAUTH_CRATES = { "jsonwebtoken" => "9", "ureq" => "2", "serde_json" => "1" }.freeze
+    OPENAPI_CRATES = { "ureq" => "2", "serde_json" => "1" }.freeze
+    DSL_CRATES = OAUTH_CRATES.merge(OPENAPI_CRATES).freeze
+    DEPS = {
+      "serde" => %({ version = "1", features = ["derive"] }), "schemars" => %("1"),
+      "tokio" => %({ version = "1", features = ["full"] }), "anyhow" => %("1"),
+      "axum" => %({ version = "0.8", default-features = false, features = ["http1", "tokio"] }), "regex" => %("1"),
+      **DSL_CRATES.transform_values { |req| %("#{req}") }
     }.freeze
-
-    # String#to_i with Ruby's rules (leading whitespace, optional sign, digits with single underscores
-    # between them, stop at anything else, no digits is 0), returning an i64. A value that does not
-    # fit is an error: Ruby would return a bignum, and a silent wrong number is worse. The shim catalog
-    # test (bin/gen_shim_tests) pastes this same text, so Ruby and Rust are compared on its examples.
-    STR_TO_I = <<~'RS'
-      fn str_to_i(s: &str, at: &str) -> Result<i64, String> {
-          let mut chars = s
-              .trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r'))
-              .chars()
-              .peekable();
-          let negative = match chars.peek() {
-              Some('-') => {
-                  chars.next();
-                  true
-              }
-              Some('+') => {
-                  chars.next();
-                  false
-              }
-              _ => false,
-          };
-          let mut value: i128 = 0;
-          let mut overflow = false;
-          let mut after_digit = false;
-          while let Some(&c) = chars.peek() {
-              if c.is_ascii_digit() {
-                  chars.next();
-                  after_digit = true;
-                  if !overflow {
-                      match value.checked_mul(10).and_then(|v| v.checked_add(c as i128 - '0' as i128)) {
-                          Some(v) if v <= i64::MAX as i128 + 1 => value = v,
-                          _ => overflow = true,
-                      }
-                  }
-              } else if c == '_' && after_digit {
-                  chars.next();
-                  match chars.peek() {
-                      Some(d) if d.is_ascii_digit() => {}
-                      _ => break,
-                  }
-              } else {
-                  break;
-              }
-          }
-          let signed = if negative { -value } else { value };
-          if overflow || signed > i64::MAX as i128 || signed < i64::MIN as i128 {
-              return Err(format!(
-                  "error: integer overflow at {at}: {s:?} does not fit in i64 ({}..={}). Fix: check the length of the input before converting it.",
-                  i64::MIN,
-                  i64::MAX
-              ));
-          }
-          Ok(signed as i64)
-      }
-    RS
-
-    # Integer(text, 10): strict decimal parsing. Surrounding whitespace, a sign and single underscores
-    # between digits are accepted; anything else is an error, as Ruby raises ArgumentError. i64 result,
-    # with an overflow error instead of a bignum. Pasted into the shim test file like STR_TO_I.
-    STR_TO_INT = <<~'RS'
-      fn str_to_int(s: &str, at: &str) -> Result<i64, String> {
-          let t = s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r'));
-          let (negative, digits) = match t.as_bytes().first() {
-              Some(b'-') => (true, &t[1..]),
-              Some(b'+') => (false, &t[1..]),
-              _ => (false, t),
-          };
-          let well_formed = !digits.is_empty()
-              && !digits.starts_with('_')
-              && !digits.ends_with('_')
-              && !digits.contains("__")
-              && digits.chars().all(|c| c.is_ascii_digit() || c == '_');
-          if !well_formed {
-              return Err(format!("error: invalid value for Integer(): {s:?} at {at}"));
-          }
-          let mut value: i128 = 0;
-          for c in digits.chars().filter(|c| *c != '_') {
-              match value.checked_mul(10).and_then(|v| v.checked_add(c as i128 - '0' as i128)) {
-                  Some(v) if v <= i64::MAX as i128 + 1 => value = v,
-                  _ => {
-                      return Err(format!(
-                          "error: integer overflow at {at}: {s:?} does not fit in i64 ({}..={}). Fix: check the length of the input before converting it.",
-                          i64::MIN,
-                          i64::MAX
-                      ))
-                  }
-              }
-          }
-          let signed = if negative { -value } else { value };
-          if signed > i64::MAX as i128 || signed < i64::MIN as i128 {
-              return Err(format!(
-                  "error: integer overflow at {at}: {s:?} does not fit in i64 ({}..={}). Fix: check the length of the input before converting it.",
-                  i64::MIN,
-                  i64::MAX
-              ));
-          }
-          Ok(signed as i64)
-      }
-    RS
+    VETTED_LOCK = File.expand_path("vetted/Cargo.lock", __dir__)
 
     module_function
+
+    def rmcp_dep(features) = %({ version = "=#{RMCP_VERSION}", features = [#{features}] })
+
+    # The [dependencies] of the vetted resolve: everything above plus shared vetted binding crates, rmcp with every feature on.
+    def vetted_deps
+      extra = R2rCore::VETTED_BINDING_CRATES.reject { |k, _| DEPS.key?(k) }.map { |k, v| %(#{k} = "#{v}") }
+      ["rmcp = #{rmcp_dep(RMCP_FEATURES.map { |f| %("#{f}") }.join(', '))}", *DEPS.map { |name, req| "#{name} = #{req}" }, *extra]
+    end
+
+    def vetted_lock_has?(name)
+      return false unless File.file?(VETTED_LOCK)
+
+      mtime = File.mtime(VETTED_LOCK)
+      if @vetted_lock_mtime != mtime
+        @vetted_lock_names = Lockfile.parse(File.read(VETTED_LOCK)).map { |p| p["name"] }.uniq
+        @vetted_lock_mtime = mtime
+      end
+      @vetted_lock_names.include?(name)
+    end
+
+    # Whether the vetted lock covers every crate the server declares. Only a rust_crate (or a binding's crate)
+    # outside the DSL's own crates (and resolved vetted binding crates) leaves it; such a server is not pinned
+    # and cargo runs without --locked.
+    def pinned?(ir) = ir["crates"].to_a.all? { |c| vetted?(c) }
+
+    # A crate the vetted lock covers: one of the DSL's own at its own version, or a shared vetted binding crate
+    # already resolved into VETTED_LOCK; never a local path crate.
+    def vetted?(crate)
+      return false if crate["path"]
+      return true if DSL_CRATES[crate["name"]] == crate["version"]
+
+      R2rCore.vetted_binding_crate?(crate["name"], crate["version"]) && vetted_lock_has?(crate["name"])
+    end
 
     def files(ir, src)
       CompositeTypes::Opaque.reset(ir["opaque_types"].to_a) # Emit holds no state: the types a binding owns come from the IR
       main, map = main_rs(ir, src)
-      files = { "Cargo.toml" => cargo(ir), "src/main.rs" => main, CargoBuild::MAP => "#{JSON.pretty_generate(map)}\n" }
+      files = { "Cargo.toml" => cargo(ir), R2rCore::Toolchain::FILE => R2rCore::Toolchain::TEXT, "src/main.rs" => main, CargoBuild::MAP => "#{JSON.pretty_generate(map)}\n" }
       ir["modules"].to_a.each { |m| files["src/#{m['name']}.rs"] = m["source"] }
       files
+    end
+
+    # What the kernel needs to place this server as a module of a larger crate (R2rCore::Dialects::Part): the module
+    # source without `main`, the hand-written Rust modules it injects (`mod x;` then resolves under the part's own
+    # directory), and the Cargo dependencies this crate declares. `map` is the source map of that module source; the kernel writes it for the crate.
+    def part(ir, src)
+      CompositeTypes::Opaque.reset(ir["opaque_types"].to_a)
+      source, map = main_rs(ir, src, main: false)
+      modules = ir["modules"].to_a.to_h { |m| ["#{m['name']}.rs", m["source"]] }
+      R2rCore::Dialects::Part.from_cargo(cargo(ir), source: source, files: modules, auditable: true, serve_flag: port_flag(ir), map: map)
+    end
+
+    # The flag a composed binary's `serve` takes for a port declared as a setting (see http_port_fn); nil for a literal port.
+    def port_flag(ir)
+      return unless ir["port_setting"]
+
+      s = ir["settings"].find { |e| e["name"] == ir["port_setting"] }
+      { name: s["name"].tr("_", "-"), env: s["env"], default: s["default"].to_s, placeholder: s["name"].upcase }
+    end
+
+    # The client a CLI part gets for a connected server (R2rCore::Dialects `client:`): one async fn per operation that
+    # calls the tool over MCP and returns its joined text. MCP itself (handshake, sessions) is rmcp's client; ours is
+    # only the HTTP transport (hyper over a TcpStream to the server's port, as rmcp's own Unix-socket transport does).
+    # Returns plain data { source:, deps:, default_addr: }; `ops` are the server's R2rCore::Exposed operations.
+    # The address is a setting (`addr()` via the kernel's `settings::resolve`): the `--<part>-addr` flag the consumer's
+    # commands hand to `set_addr`, else `<PART>_ADDR`, else the port this binary serves it on.
+    # `ir` nil is a contract part (no server file): the client then has no default address (`default_addr` nil) and,
+    # with neither flag nor variable set, prints one line and exits 1.
+    def client(ir, ops, bin:, part:)
+      if ir
+        raise R2rCore::Dialects::Error, "the server `#{ir['name']}` must declare `transport :http, port:` to be connected to" unless http?(ir) && ir["port"]
+
+        default_addr = "127.0.0.1:#{ir["port"]}"
+        default = CLIENT_DEFAULT_ADDR.gsub("__ADDR__", default_addr)
+        fallback = "Some(DEFAULT_ADDR)"
+      else
+        default_addr = nil
+        default = ""
+        fallback = "None"
+      end
+      auth_entry = ir && http_auth?(ir) ? ir["settings"].to_a.find { |s| s["name"] == ir["auth_setting"] } : nil
+      auth_const = auth_entry ? "const AUTH_VAR: &str = #{auth_entry['env'].inspect};\n" : ""
+      auth_config = if auth_entry
+                      <<~'RS'.chomp.gsub(/^/, "    ")
+                        let token = match std::env::var(AUTH_VAR) {
+                            Ok(value) if !value.is_empty() => value,
+                            _ => return Err(format!("the {SERVER} server requires {AUTH_VAR} to be set (bearer token)")),
+                        };
+                        let config = StreamableHttpClientTransportConfig::with_uri(format!("http://{addr}/mcp")).auth_header(token);
+                      RS
+                    else
+                      '    let config = StreamableHttpClientTransportConfig::with_uri(format!("http://{addr}/mcp"));'
+                    end
+      addr = CLIENT_ADDR_FN.gsub("__FLAG__", RmcpDsl.rstr(part.tr("_", "-") + "-addr")).gsub("__DEFAULT__", fallback)
+                           .gsub("__PART__", part)
+      fns = ops.map { |op| client_fn(op) }
+      source = CLIENT_RS.gsub("__DEFAULT_ADDR__\n", default).gsub("__AUTH_VAR__\n", auth_const)
+                        .gsub("__ADDR_FN__\n", addr).gsub("    __CLIENT_CONFIG__", auth_config)
+                        .gsub("__NAME__", (ir ? ir["name"] : part).inspect).gsub("__BIN__", bin.inspect).gsub("__ADDR_VAR__", "#{part.upcase}_ADDR".inspect)
+      { source: "#{source}\n#{fns.join("\n")}", default_addr: default_addr,
+        deps: CLIENT_DEPS.merge("rmcp" => rmcp_dep('"client", "transport-streamable-http-client"')) }
+    end
+
+    CLIENT_DEPS = {
+      "hyper" => '{ version = "1", features = ["client", "http1"] }', "hyper-util" => '{ version = "0.1", features = ["tokio"] }',
+      "http-body-util" => '"0.1"', "bytes" => '"1"', "http" => '"1"', "futures" => '"0.3"', "sse-stream" => '"0.2.4"', "serde_json" => '"1"'
+    }.freeze
+
+    CLIENT_DEFAULT_ADDR = "const DEFAULT_ADDR: &str = \"__ADDR__\";\n"
+
+    # Where the server is, a setting resolved once: the `--<part>-addr` flag (handed over by the consumer's commands through
+    # `set_addr`), else the variable, else the port it is served on by this binary (a contract part has no default: with
+    # nothing set it prints one line and exits 1). The resolver is the kernel's `settings` module, pasted into main.rs.
+    CLIENT_ADDR_FN = <<~'RS'
+      static FLAG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+      pub fn set_addr(flag: Option<String>) {
+          let _ = FLAG.set(flag);
+      }
+
+      fn addr() -> &'static str {
+          static ADDR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+          ADDR.get_or_init(|| {
+              let flag = FLAG.get().and_then(|f| f.as_deref());
+              let env = match std::env::var(ADDR_VAR) {
+                  Ok(value) if !value.is_empty() => Some(value),
+                  _ => None,
+              };
+              match crate::settings::resolve(__FLAG__, flag, ADDR_VAR, env.as_deref(), __DEFAULT__) {
+                  Ok(resolved) => {
+                      if let Some(warning) = &resolved.warning {
+                          eprintln!("{BIN}: {warning}");
+                      }
+                      resolved.value
+                  }
+                  Err(message) => {
+                      eprintln!("{BIN}: {message} to reach part __PART__");
+                      eprintln!("  = fix: --{} HOST:PORT or {ADDR_VAR}=HOST:PORT", __FLAG__);
+                      std::process::exit(1)
+                  }
+              }
+          })
+      }
+    RS
+
+    CLIENT_RS = <<~'RS'
+      // Generated by r2r. Do not edit.
+      #![allow(dead_code)]
+
+      use std::collections::HashMap;
+      use std::sync::Arc;
+
+      use bytes::Bytes;
+      use futures::stream::BoxStream;
+      use futures::StreamExt;
+      use http::{HeaderName, HeaderValue, Method, Request, StatusCode};
+      use http_body_util::{BodyExt, Full, Limited};
+      use hyper::body::Incoming;
+      use hyper_util::rt::TokioIo;
+      use rmcp::model::{CallToolRequestParams, ClientJsonRpcMessage, ServerJsonRpcMessage};
+      use rmcp::transport::streamable_http_client::{
+          StreamableHttpClient, StreamableHttpClientTransportConfig, StreamableHttpError, StreamableHttpPostResponse,
+      };
+      use rmcp::transport::StreamableHttpClientTransport;
+      use rmcp::ServiceExt;
+      use sse_stream::{Error as SseError, Sse, SseStream};
+      use tokio::net::TcpStream;
+
+      const SERVER: &str = __NAME__;
+      const BIN: &str = __BIN__;
+      const ADDR_VAR: &str = __ADDR_VAR__;
+      __DEFAULT_ADDR__
+      __AUTH_VAR__
+      const SESSION_HEADER: &str = "Mcp-Session-Id";
+      const EVENT_STREAM: &str = "text/event-stream";
+      const JSON: &str = "application/json";
+      const MAX_JSON: usize = 16 * 1024 * 1024;
+      const MAX_ERROR: usize = 64 * 1024;
+
+      type HttpError = StreamableHttpError<std::io::Error>;
+
+      __ADDR_FN__
+
+      // The HTTP transport rmcp's client runs over: one TCP connection per request, like rmcp's Unix-socket transport.
+      #[derive(Clone)]
+      struct TcpHttpClient;
+
+      fn io_error(e: impl std::fmt::Display) -> HttpError {
+          StreamableHttpError::Client(std::io::Error::other(e.to_string()))
+      }
+
+      async fn http_send(request: Request<Full<Bytes>>) -> Result<http::Response<Incoming>, HttpError> {
+          let stream = TcpStream::connect(addr()).await.map_err(StreamableHttpError::Client)?;
+          let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(io_error)?;
+          tokio::spawn(async move {
+              let _ = conn.await;
+          });
+          sender.send_request(request).await.map_err(io_error)
+      }
+
+      async fn body_of(response: http::Response<Incoming>, max: usize) -> Result<Vec<u8>, HttpError> {
+          match Limited::new(response.into_body(), max).collect().await {
+              Ok(body) => Ok(body.to_bytes().to_vec()),
+              Err(_) => Err(StreamableHttpError::ResponseBodyTooLarge { max_size: max }),
+          }
+      }
+
+      // Named apart from the tools: each tool is a function of this module under its own name (raj2 has `request`).
+      fn http_request(
+          method: Method,
+          uri: &str,
+          auth: Option<String>,
+          custom: HashMap<HeaderName, HeaderValue>,
+          session: Option<&str>,
+      ) -> http::request::Builder {
+          let mut builder = Request::builder().method(method).uri(uri).header(http::header::HOST, addr());
+          if let Some(token) = auth {
+              builder = builder.header(http::header::AUTHORIZATION, format!("Bearer {token}"));
+          }
+          for (name, value) in custom {
+              builder = builder.header(name, value);
+          }
+          if let Some(id) = session {
+              builder = builder.header(SESSION_HEADER, id);
+          }
+          builder
+      }
+
+      impl StreamableHttpClient for TcpHttpClient {
+          type Error = std::io::Error;
+
+          async fn post_message(
+              &self,
+              uri: Arc<str>,
+              message: ClientJsonRpcMessage,
+              session_id: Option<Arc<str>>,
+              auth_header: Option<String>,
+              custom_headers: HashMap<HeaderName, HeaderValue>,
+          ) -> Result<StreamableHttpPostResponse, HttpError> {
+              let json = serde_json::to_string(&message).map_err(io_error)?;
+              let attached = session_id.is_some();
+              let req = http_request(Method::POST, &uri, auth_header, custom_headers, session_id.as_deref())
+                  .header(http::header::CONTENT_TYPE, JSON)
+                  .header(http::header::ACCEPT, format!("{EVENT_STREAM}, {JSON}"))
+                  .body(Full::new(Bytes::from(json)))
+                  .map_err(io_error)?;
+              let response = http_send(req).await?;
+              let status = response.status();
+              if matches!(status, StatusCode::ACCEPTED | StatusCode::NO_CONTENT) {
+                  return Ok(StreamableHttpPostResponse::Accepted);
+              }
+              if status == StatusCode::NOT_FOUND && attached {
+                  return Err(StreamableHttpError::SessionExpired);
+              }
+              if !status.is_success() {
+                  let body = body_of(response, MAX_ERROR).await.map(|b| String::from_utf8_lossy(&b).into_owned());
+                  let body = body.unwrap_or_else(|_| "<failed to read response body>".to_owned());
+                  return Err(StreamableHttpError::UnexpectedServerResponse(format!("HTTP {status}: {body}").into()));
+              }
+              let content_type = response.headers().get(http::header::CONTENT_TYPE).cloned();
+              let session = response.headers().get(SESSION_HEADER).and_then(|v| v.to_str().ok()).map(str::to_string);
+              let no_reply = matches!(
+                  message,
+                  ClientJsonRpcMessage::Notification(_) | ClientJsonRpcMessage::Response(_) | ClientJsonRpcMessage::Error(_)
+              );
+              let empty = response
+                  .headers()
+                  .get(http::header::CONTENT_LENGTH)
+                  .and_then(|v| v.to_str().ok())
+                  .and_then(|v| v.parse::<u64>().ok())
+                  == Some(0);
+              if empty && no_reply {
+                  return Ok(StreamableHttpPostResponse::Accepted);
+              }
+              match content_type {
+                  Some(ref ct) if ct.as_bytes().starts_with(EVENT_STREAM.as_bytes()) => {
+                      let stream = SseStream::from_bytes_stream(response.into_body().into_data_stream()).boxed();
+                      Ok(StreamableHttpPostResponse::Sse(stream, session))
+                  }
+                  Some(ref ct) if ct.as_bytes().starts_with(JSON.as_bytes()) => {
+                      let body = body_of(response, MAX_JSON).await?;
+                      match serde_json::from_slice::<ServerJsonRpcMessage>(&body) {
+                          Ok(parsed) => Ok(StreamableHttpPostResponse::Json(parsed, session)),
+                          Err(_) if no_reply => Ok(StreamableHttpPostResponse::Accepted),
+                          Err(e) => Err(StreamableHttpError::UnexpectedServerResponse(format!("bad JSON-RPC reply: {e}").into())),
+                      }
+                  }
+                  other => Err(StreamableHttpError::UnexpectedContentType(
+                      other.map(|ct| String::from_utf8_lossy(ct.as_bytes()).into_owned()),
+                  )),
+              }
+          }
+
+          async fn delete_session(
+              &self,
+              uri: Arc<str>,
+              session_id: Arc<str>,
+              auth_header: Option<String>,
+              custom_headers: HashMap<HeaderName, HeaderValue>,
+          ) -> Result<(), HttpError> {
+              let req = http_request(Method::DELETE, &uri, auth_header, custom_headers, Some(&session_id))
+                  .body(Full::new(Bytes::new()))
+                  .map_err(io_error)?;
+              let response = http_send(req).await?;
+              if response.status() == StatusCode::METHOD_NOT_ALLOWED || response.status().is_success() {
+                  return Ok(());
+              }
+              Err(StreamableHttpError::UnexpectedServerResponse(format!("delete_session returned {}", response.status()).into()))
+          }
+
+          async fn get_stream(
+              &self,
+              uri: Arc<str>,
+              session_id: Option<Arc<str>>,
+              last_event_id: Option<String>,
+              auth_header: Option<String>,
+              custom_headers: HashMap<HeaderName, HeaderValue>,
+          ) -> Result<BoxStream<'static, Result<Sse, SseError>>, HttpError> {
+              let mut builder = http_request(Method::GET, &uri, auth_header, custom_headers, session_id.as_deref())
+                  .header(http::header::ACCEPT, format!("{EVENT_STREAM}, {JSON}"));
+              if let Some(id) = last_event_id {
+                  builder = builder.header("Last-Event-ID", id);
+              }
+              let req = builder.body(Full::new(Bytes::new())).map_err(io_error)?;
+              let response = http_send(req).await?;
+              if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+                  return Err(StreamableHttpError::ServerDoesNotSupportSse);
+              }
+              if !response.status().is_success() {
+                  return Err(StreamableHttpError::UnexpectedServerResponse(format!("get_stream returned {}", response.status()).into()));
+              }
+              match response.headers().get(http::header::CONTENT_TYPE) {
+                  Some(ct) if ct.as_bytes().starts_with(EVENT_STREAM.as_bytes()) => {}
+                  other => {
+                      return Err(StreamableHttpError::UnexpectedContentType(
+                          other.map(|ct| String::from_utf8_lossy(ct.as_bytes()).into_owned()),
+                      ))
+                  }
+              }
+              Ok(SseStream::from_bytes_stream(response.into_body().into_data_stream()).boxed())
+          }
+      }
+
+      // One tool call: connect, let rmcp's client do the handshake and the call, return the joined text of the result.
+      async fn call(tool: &'static str, args: serde_json::Map<String, serde_json::Value>) -> Result<String, String> {
+          let addr = addr();
+          if TcpStream::connect(addr).await.is_err() {
+              return Err(format!("the {SERVER} server at {addr} is not reachable; start it with `{BIN} serve` or set {ADDR_VAR} to its host:port"));
+          }
+          __CLIENT_CONFIG__
+          let transport = StreamableHttpClientTransport::with_client(TcpHttpClient, config);
+          let client = ().serve(transport).await.map_err(|e| e.to_string())?;
+          let result = client.call_tool(CallToolRequestParams::new(tool).with_arguments(args)).await;
+          let _ = client.cancel().await;
+          let result = result.map_err(|e| e.to_string())?;
+          let text = result.content.iter().filter_map(|c| c.as_text()).map(|t| t.text.as_str()).collect::<Vec<_>>().join("\n");
+          if result.is_error == Some(true) {
+              Err(text)
+          } else {
+              Ok(text)
+          }
+      }
+    RS
+
+    def client_fn(op)
+      params = op[:input].map do |f|
+        rust = R2rCore::Exposed::FIELD_TYPES[f[:type].to_s]
+        unless rust
+          raise R2rCore::Dialects::Error, "operation `#{op[:name]}` (#{op[:source]}): the client cannot take field `#{f[:name]}` of type `#{f[:type]}`"
+        end
+        [f, f[:optional] ? "Option<#{rust}>" : rust]
+      end
+      lines = params.map do |f, _|
+        put = "args.insert(#{f[:name].inspect}.to_string(), serde_json::json!(#{f[:optional] ? 'v' : f[:name]}));"
+        f[:optional] ? "    if let Some(v) = #{f[:name]} {\n        #{put}\n    }" : "    #{put}"
+      end
+      <<~RS
+        pub async fn #{op[:name]}(#{params.map { |f, t| "#{f[:name]}: #{t}" }.join(', ')}) -> Result<String, String> {
+            let #{"mut " unless params.empty?}args = serde_json::Map::new();
+        #{lines.join("\n")}
+            call(#{op[:name].inspect}, args).await
+        }
+      RS
     end
 
     # name and version are validated in Reader (name regex, SEMVER), so plain
@@ -225,11 +488,11 @@ module RmcpDsl
 
         [dependencies]
         # The one rmcp version this rmcp_dsl is tested with (RmcpDsl::RMCP_VERSION); it uses schemars 1.x.
-        rmcp = { version = "=#{RMCP_VERSION}", features = [#{rmcp_features(ir)}] }
-        serde = { version = "1", features = ["derive"] }
-        schemars = "1"
-        tokio = { version = "1", features = ["full"] }
-        anyhow = "1"#{http?(ir) ? "\naxum = { version = \"0.8\", default-features = false, features = [\"http1\", \"tokio\"] }" : ""}#{regex_dep(ir)}#{crate_deps(ir)}
+        rmcp = #{rmcp_dep(rmcp_features(ir))}
+        serde = #{DEPS['serde']}
+        schemars = #{DEPS['schemars']}
+        tokio = #{DEPS['tokio']}
+        anyhow = #{DEPS['anyhow']}#{http?(ir) ? "\naxum = #{DEPS['axum']}" : ""}#{regex_dep(ir)}#{crate_deps(ir)}
       TOML
     end
 
@@ -249,12 +512,15 @@ module RmcpDsl
     end
 
     # The regex crate is only a dependency when some body uses a regex literal.
-    def regex_dep(ir) = ir["regexes"].to_a.empty? ? "" : "\nregex = \"1\""
+    def regex_dep(ir) = ir["regexes"].to_a.empty? ? "" : "\nregex = #{DEPS['regex']}"
 
     # Extra dependencies declared with rust_crate (name and version validated in Reader).
-    def crate_deps(ir) = ir["crates"].to_a.map { |c| "\n#{c['name']} = \"#{c['version']}\"" }.join
+    # A binding's `crate "x", path:` is a local crate, written with its absolute path.
+    def crate_deps(ir)
+      ir["crates"].to_a.map { |c| c["path"] ? "\n#{c['name']} = { path = #{c['path'].inspect} }" : "\n#{c['name']} = \"#{c['version']}\"" }.join
+    end
 
-    def main_rs(ir, src)
+    def main_rs(ir, src, main: true)
       srv = ir["name"].split(/[-_]/).map(&:capitalize).join
       regexes = ir["regexes"].to_a
       o = []
@@ -276,7 +542,7 @@ module RmcpDsl
         o << "use rmcp::model::{ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, #{"Resource, " unless ir["resources"].all? { |res| res["template"] }}ResourceContents#{templates?(ir) ? ", ListResourceTemplatesResult, ResourceTemplate" : ""}};"
       end
       # the handler methods written out (resources, completion, tasks, paged lists) take a request context, and
-      # so does a tool fn whose body read one of Body::CONTEXT_BUILTINS
+      # so does a tool fn whose body read one of BODY_SURFACE.context
       if tasks?(ir) || completions?(ir) || paged?(ir) || logging?(ir) || !ir["resources"].to_a.empty? || ir["tools"].any? { |t| t["body"]["uses_context"] }
         o << "use rmcp::service::RequestContext;"
         o << "use rmcp::RoleServer;"
@@ -344,6 +610,11 @@ module RmcpDsl
           o << ""
         end
       end
+      ir["binding_rust_items"].to_a.each do |code|
+        o << "// binding support items (see bindings/): written by the compiler"
+        o.concat(code.lines.map(&:chomp))
+        o << ""
+      end
       ir["binding_fns"].to_a.each do |b|
         o << "// binding function (see bindings/): written by the compiler"
         o.concat(binding_fn(b))
@@ -372,6 +643,7 @@ module RmcpDsl
       o.concat([*tool_visibility_runtime(ir), ""]) if tool_visibility?(ir)
       o.concat([*page_fn(ir), ""]) if paged?(ir)
       o.concat([*settings_runtime(ir), ""]) if settings?(ir)
+      o.concat([*http_port_fn(ir, composed: !main), ""]) if ir["port_setting"]
       o.concat(files_runtime(ir))
       o.concat([*http_auth_runtime(ir), ""]) if http_auth?(ir)
       o.concat([*http_oauth_runtime(ir), ""]) if http_oauth?(ir)
@@ -409,7 +681,7 @@ module RmcpDsl
         o << ""
       end
       # Explicit handler instead of `#[tool_router(server_handler)]`, which would leave
-      # the MCP serverInfo as rmcp's own name and version (rmcp-macros 3.5.0). The macro writes get_info()
+      # the MCP serverInfo as rmcp's own name and version (rmcp-macros 3.10.0). The macro writes get_info()
       # and enables the tools capability, and the prompts capability when `prompt_handler` is on the same
       # impl. Resources have no macro, so a server with resources writes get_info() and the two resource
       # methods itself.
@@ -438,7 +710,7 @@ module RmcpDsl
         o << "impl ServerHandler for #{srv} {}"
       end
       o << ""
-      o.concat(main_fn(ir, srv))
+      o.concat(main_fn(ir, srv, main: main))
       o.concat(regex_test(regexes))
       ["#{o.join("\n")}\n", source_map(o, ranges, src)]
     end
@@ -1114,7 +1386,10 @@ module RmcpDsl
     # list_tools and call_tool itself and advertises the tools/list_changed capability.
     def tool_visibility?(ir) = ir["tools"].any? { |t| t["body"]["tool_visibility"] }
 
-    def settings?(ir) = !ir["settings"].to_a.empty?
+    # The settings Settings carries: all but one only `port: setting(:name)` reads (see http_port_fn).
+    def settings_list(ir) = ir["settings"].to_a.reject { |s| s["port_only"] }
+
+    def settings?(ir) = !settings_list(ir).empty?
 
     # `transport :http, auth_setting: :name`: a layer in front of /mcp that lets a request through only when it carries
     # `Authorization: Bearer <the setting's value>`. Anything else is a 401 with a `WWW-Authenticate: Bearer` challenge, before
@@ -1322,7 +1597,7 @@ module RmcpDsl
       base = if oauth["resource"]
                "settings().#{oauth['resource']}.trim_end_matches('/').to_string()"
              else
-               "format!(\"http://127.0.0.1:#{ir['port']}\")"
+               ir["port_setting"] ? "format!(\"http://127.0.0.1:{}\", http_port().unwrap_or(#{ir['port']}))" : "format!(\"http://127.0.0.1:#{ir['port']}\")"
              end
       text = OAUTH_RUNTIME.gsub("__ISSUER__", oauth["issuer"]).gsub("__AUDIENCE__", oauth["audience"]).gsub("__RESOURCE_BASE__", base)
       [*BEARER_TOKEN_FN.lines.map(&:chomp), "", *text.lines.map(&:chomp)]
@@ -1346,6 +1621,63 @@ module RmcpDsl
 
     def http_bind(ir) = ir["bind"] || "127.0.0.1"
 
+    # `port: setting(:name)`: the port is read from the setting's variable when the server starts, before anything else.
+    # Unset or empty is the default; a value that is not a port stops the server with that one line, never the default.
+    # One function, so a later source (a flag) can be put in front of it.
+    # In a composed binary (`composed`) the kernel's `main` hands over the `--port` flag (`set_flag`) and the shared
+    # `settings` resolver, pasted into the crate by the kernel, puts it before the variable and the default.
+    def http_port_fn(ir, composed: false)
+      s = ir["settings"].find { |e| e["name"] == ir["port_setting"] }
+      env = RmcpDsl.rstr(s["env"])
+      d = s["declared"]
+      fix = RmcpDsl.rstr("--#{port_flag(ir)[:name]} #{s['default']} or #{s['env']}=#{s['default']}") if composed
+      # the standalone server has no settings module: the same declaration lines as `settings::explain`, spelled out
+      unless composed
+        w = d["line"].to_s.size
+        where = RmcpDsl.rstr("\n#{' ' * (w + 1)}--> #{d['file']}:#{d['line']}\n#{' ' * (w + 2)}|\n #{d['line']} | #{d['text']}\n" \
+                             "#{' ' * (w + 2)}= fix: #{s['env']}=#{s['default']}")
+      end
+      if composed
+        return ["static PORT_FLAG: std::sync::OnceLock<(String, Option<String>)> = std::sync::OnceLock::new();",
+                "",
+                "#[allow(dead_code)]",
+                "pub fn set_flag(program: &str, value: Option<String>) {",
+                "    let _ = PORT_FLAG.set((program.to_string(), value));",
+                "}",
+                "",
+                "fn http_port() -> Result<u16, String> {",
+                "    let (program, flag) = match PORT_FLAG.get() {",
+                "        Some((program, flag)) => (program.as_str(), flag.as_deref()),",
+                "        None => (\"\", None),",
+                "    };",
+                "    let fail = |message: String| format!(\"{program}: {message}\");",
+                "    let declared = |message: String| crate::settings::explain(fail(message), #{RmcpDsl.rstr(d['file'])}, #{d['line']}, #{RmcpDsl.rstr(d['text'])}, #{fix});",
+                "    let env = match std::env::var(#{env}) {",
+                "        Ok(value) if !value.is_empty() => Some(value.trim().to_string()),",
+                "        Ok(_) | Err(std::env::VarError::NotPresent) => None,",
+                "        Err(std::env::VarError::NotUnicode(_)) => return Err(declared(format!(\"{} is not valid UTF-8\", #{env}))),",
+                "    };",
+                "    let resolved = crate::settings::resolve(#{RmcpDsl.rstr(port_flag(ir)[:name])}, flag, #{env}, env.as_deref(), Some(#{RmcpDsl.rstr(s['default'].to_s)})).map_err(&declared)?;",
+                "    // a value that is not a port is the only line printed: the override note is for a flag that is used",
+                "    let port = crate::settings::parse::<u16>(&resolved).map_err(declared)?;",
+                "    if let Some(warning) = &resolved.warning {",
+                "        eprintln!(\"{program}: {warning}\");",
+                "    }",
+                "    Ok(port)",
+                "}"]
+      end
+      ["fn http_port() -> Result<u16, String> {",
+       "    match std::env::var(#{env}) {",
+       "        Ok(value) if !value.is_empty() => value",
+       "            .trim()",
+       "            .parse::<u16>()",
+       "            .map_err(|_| format!(\"error: {} is not a port number (0 to 65535): {value}{}\", #{env}, #{where})),",
+       "        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(#{s['default']}),",
+       "        Err(std::env::VarError::NotUnicode(_)) => Err(format!(\"error: {} is not valid UTF-8{}\", #{env}, #{where})),",
+       "    }",
+       "}"]
+    end
+
     # A typed setting (`type: :i64`, `:f64`, `:bool`) is read as text like any other, then parsed with Rust's FromStr; a
     # value that does not parse joins the unreadable-variable problems, so the server does not start on a bad number.
     SETTING_RUST = { "i64" => "i64", "f64" => "f64", "bool" => "bool" }.freeze
@@ -1356,7 +1688,7 @@ module RmcpDsl
     # stops the server with a message that names the variables, never their values; Settings has no Debug, so a value
     # cannot be printed by accident either.
     def settings_runtime(ir)
-      list = ir["settings"]
+      list = settings_list(ir)
       typed = list.any? { |s| s["type"] }
       needs_missing = list.any? { |s| !s["optional"] && !s.key?("default") }
       fields = list.map do |s|
@@ -1375,7 +1707,7 @@ module RmcpDsl
         else
           ["    let #{s['name']} = read(#{env}, &mut problems);",
            "    if #{s['name']}.is_none() {",
-           "        missing.push(#{RmcpDsl.rstr("  #{s['env']}  (#{what})")});",
+           "        missing.push(#{RmcpDsl.rstr(setting_missing_entry(s, what))});",
            "    }"]
         end
       end
@@ -1598,10 +1930,25 @@ module RmcpDsl
       }
     RS
 
+    SETTING_FIX_SAMPLE = { "i64" => "8080", "f64" => "1.0", "bool" => "true" }.freeze
+
+    def setting_where(s)
+      d = s["declared"]
+      return "" unless d
+
+      w = d["line"].to_s.size
+      sample = s.key?("default") ? s["default"] : SETTING_FIX_SAMPLE.fetch(s["type"], "<value>")
+      "\n#{' ' * (w + 1)}--> #{d['file']}:#{d['line']}\n#{' ' * (w + 2)}|\n #{d['line']} | #{d['text']}\n" \
+      "#{' ' * (w + 2)}= fix: #{s['env']}=#{sample}"
+    end
+
+    def setting_missing_entry(s, what) = "  #{s['env']}  (#{what})#{setting_where(s)}"
+
     # The read of one typed setting: the raw text, the missing check for a required one, then the parse.
     def typed_setting_read(s, env, what)
       name = s["name"]
-      parse = "parse_setting::<#{SETTING_RUST.fetch(s['type'])}>(#{env}, #{name}_raw, #{RmcpDsl.rstr(SETTING_EXPECT.fetch(s['type']))}, &mut problems)"
+      where = RmcpDsl.rstr(setting_where(s))
+      parse = "parse_setting::<#{SETTING_RUST.fetch(s['type'])}>(#{env}, #{name}_raw, #{RmcpDsl.rstr(SETTING_EXPECT.fetch(s['type']))}, #{where}, &mut problems)"
       lines = ["    let #{name}_raw = read(#{env}, &mut problems);"]
       if s.key?("default")
         lines << "    let #{name} = #{parse}.unwrap_or(#{setting_default_rust(s)});"
@@ -1609,7 +1956,7 @@ module RmcpDsl
         lines << "    let #{name} = #{parse};"
       else
         lines.push("    if #{name}_raw.is_none() {",
-                   "        missing.push(#{RmcpDsl.rstr("  #{s['env']}  (#{what})")});",
+                   "        missing.push(#{RmcpDsl.rstr(setting_missing_entry(s, what))});",
                    "    }",
                    "    let #{name} = #{parse};")
       end
@@ -1626,14 +1973,14 @@ module RmcpDsl
     end
 
     # parse_setting reads a typed setting's text; a failure names the variable and the kind of value it wanted, never the
-    # value itself.
+    # value itself, followed by the declaration line and fix.
     def setting_parser
-      ["    fn parse_setting<T: std::str::FromStr>(env: &str, raw: Option<String>, expect: &str, problems: &mut Vec<String>) -> Option<T> {",
+      ["    fn parse_setting<T: std::str::FromStr>(env: &str, raw: Option<String>, expect: &str, where_: &str, problems: &mut Vec<String>) -> Option<T> {",
        "        let raw = raw?;",
        "        match raw.trim().parse::<T>() {",
        "            Ok(value) => Some(value),",
        "            Err(_) => {",
-       "                problems.push(format!(\"  {env} is not {expect}\"));",
+       "                problems.push(format!(\"  {env} is not {expect}{where_}\"));",
        "                None",
        "            }",
        "        }",
@@ -2190,9 +2537,12 @@ module RmcpDsl
       ]
     end
 
+    # The function the kernel-written `main` calls (R2rCore::MainFn); registered with the kernel in r2r_dialect/rmcp.rb.
+    ENTRY = R2rCore::Dialects::Entry.new(fn: "run", async: true, attribute: "#[tokio::main]", serves: true)
+
     # The streamable HTTP server is wired the way rmcp's own tests do it: a StreamableHttpService with the
     # default session manager and the default config, mounted at /mcp, served by axum on 127.0.0.1.
-    def main_fn(ir, srv)
+    def main_fn(ir, srv, main: true)
       # the settings are read before the first request can arrive; a server that cannot be configured does not start
       start = settings?(ir) ? ["    match load_settings() {",
                            "        Ok(loaded) => {",
@@ -2200,21 +2550,38 @@ module RmcpDsl
                            "        }",
                            "        Err(message) => {",
                            "            eprintln!(\"{message}\");",
-                           "            std::process::exit(2);",
+                           "            return std::process::ExitCode::from(2);",
                            "        }",
                            "    }"] : []
+      if ir["port_setting"]
+        start += ["    let port = match http_port() {",
+                  "        Ok(port) => port,",
+                  "        Err(message) => {",
+                  "            eprintln!(\"{message}\");",
+                  "            return std::process::ExitCode::from(2);",
+                  "        }",
+                  "    };"]
+      end
       # a `file` that is missing, or whose entries no longer match the build, stops the server before it serves
       unless ir["files"].to_a.empty?
         start += ["    if let Err(message) = check_files() {",
                   "        eprintln!(\"{message}\");",
-                  "        std::process::exit(2);",
+                  "        return std::process::ExitCode::from(2);",
                   "    }"]
       end
-      if http?(ir)
-        return [
-          "#[tokio::main]",
-          "async fn main() -> anyhow::Result<()> {",
-          *start,
+      # a serving error prints what `main -> Result` would (`Error: {e:?}`) and exits 1
+      finish = ["    match served {",
+                "        Ok(()) => std::process::ExitCode::SUCCESS,",
+                "        Err(e) => {",
+                "            eprintln!(\"Error: {e:?}\");",
+                "            std::process::ExitCode::FAILURE",
+                "        }",
+                "    }",
+                "}"]
+      head = ["pub async fn run() -> std::process::ExitCode {", *start, "    let served: anyhow::Result<()> = async {"]
+      body =
+        if http?(ir)
+          [
           "    let service: rmcp::transport::streamable_http_server::StreamableHttpService<#{srv}, rmcp::transport::streamable_http_server::session::local::LocalSessionManager> =",
           "        rmcp::transport::streamable_http_server::StreamableHttpService::new(",
           "            || Ok(#{srv}),",
@@ -2222,21 +2589,14 @@ module RmcpDsl
           "            #{http_config(ir)},",
           "        );",
           "    let router = axum::Router::new().nest_service(\"/mcp\", service)#{router_auth(ir)};",
-          "    let listener = tokio::net::TcpListener::bind(\"#{http_bind(ir)}:#{ir['port']}\").await?;",
-          "    axum::serve(listener, router).await?;",
-          "    Ok(())",
-          "}"
-        ]
-      end
-      [
-        "#[tokio::main]",
-        "async fn main() -> anyhow::Result<()> {",
-        *start,
-        "    let service = #{srv}.serve(rmcp::transport::stdio()).await?;",
-        "    service.waiting().await?;",
-        "    Ok(())",
-        "}"
-      ]
+          (ir["port_setting"] ? "    let listener = tokio::net::TcpListener::bind(format!(\"#{http_bind(ir)}:{port}\")).await?;" : "    let listener = tokio::net::TcpListener::bind(\"#{http_bind(ir)}:#{ir['port']}\").await?;"),
+          "    axum::serve(listener, router).await?;"
+          ]
+        else
+          ["    let service = #{srv}.serve(rmcp::transport::stdio()).await?;",
+           "    service.waiting().await?;"]
+        end
+      [*head, *body.map { |l| "    #{l}" }, "        Ok(())", "    }", "    .await;", *finish, *(main ? ["", *R2rCore::MainFn.lines([ENTRY])] : [])]
     end
   end
 end

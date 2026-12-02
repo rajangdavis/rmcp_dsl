@@ -11,7 +11,7 @@ require "tmpdir"
 class TestRbi < Minitest::Test
   def dsl(helpers, call)
     <<~RUBY
-      server "t", version: "0.1.0" do
+      mcp "t", version: "0.1.0" do
         params :P do
           field :text, :string
         end
@@ -38,12 +38,12 @@ class TestRbi < Minitest::Test
   end
 
   def test_webkit_helpers
-    text = RmcpDsl::Rbi.generate([File.expand_path("../examples/webkit.rmcp.rb", __dir__)])
+    text = RmcpDsl::Rbi.generate([File.expand_path("../examples/webkit.rbst", __dir__)])
     assert_match(/\A# typed: strict\n/, text)
-    %w[ServerScope ToolScope PromptScope ResourceScope].each { |s| assert_includes text, "class #{s}\n" }
-    assert_equal 4, text.scan("  sig { params(url: String).returns(T::Array[String]) }\n  def checked_addresses(url); end\n").size
-    assert_equal 4, text.scan("  sig { params(url: String).returns(String) }\n  def checked_host(url); end\n").size
-    assert_equal 4, text.scan("  sig { params(host: String, port: Integer, addrs: T::Array[String]).returns(String) }\n  def pin_arg(host, port, addrs); end\n").size
+    %w[ServerScope McpScope ToolScope PromptScope ResourceScope].each { |s| assert_includes text, "class #{s}\n" }
+    assert_equal 5, text.scan("  sig { params(url: String).returns(T::Array[String]) }\n  def checked_addresses(url); end\n").size
+    assert_equal 5, text.scan("  sig { params(url: String).returns(String) }\n  def checked_host(url); end\n").size
+    assert_equal 5, text.scan("  sig { params(host: String, port: Integer, addrs: T::Array[String]).returns(String) }\n  def pin_arg(host, port, addrs); end\n").size
   end
 
   def test_nilable_return
@@ -88,7 +88,7 @@ class TestRbi < Minitest::Test
   def test_same_signature_in_two_files_is_declared_once
     h = "helper :shout, args: [:string], returns: :string do |s|\n  s.upcase\nend\n"
     write_all([dsl(h, "shout(text)"), dsl(h, "shout(text)")]) do |paths|
-      assert_equal 4, RmcpDsl::Rbi.generate(paths).scan("def shout(s); end").size
+      assert_equal 5, RmcpDsl::Rbi.generate(paths).scan("def shout(s); end").size
     end
   end
 

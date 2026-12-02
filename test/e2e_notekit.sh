@@ -57,7 +57,7 @@ out=$( { printf '%s\n%s\n%s\n' "$init" "$inited" "$list"
          rpc 83 completion/complete '{"ref":{"type":"ref/resource","uri":"notekit://lists/{kind}"},"argument":{"name":"zzz","value":""}}'
          rpc 84 completion/complete '{"ref":{"type":"ref/resource","uri":"notekit://notes/{id}"},"argument":{"name":"zzz","value":""}}'
          rpc 85 completion/complete '{"ref":{"type":"ref/resource","uri":"notekit://notes/{id}"},"argument":{"name":"id","value":"9"}}'
-         sleep 4; } | (cd "$dir" && cargo run -q) )
+         sleep 4; } | (cd "$dir" && cargo run -q --locked) )
 printf '%s\n' "$out" | cut -c1-220
 
 fail() { echo "FAIL: $1"; exit 1; }

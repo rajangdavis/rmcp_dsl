@@ -15,14 +15,14 @@ require "tmpdir"
 
 class TestSampling < Minitest::Test
   EXE = File.expand_path("../exe/rmcp_dsl", __dir__)
-  EXAMPLE = File.expand_path("../examples/samplingkit.rmcp.rb", __dir__)
+  EXAMPLE = File.expand_path("../examples/samplingkit.rbst", __dir__)
 
   # Build the example once; both tests run the same binary.
   def self.build_dir
     @build_dir ||= begin
       dir = Dir.mktmpdir("sampling-out")
       _out, err, status = Open3.capture3(RbConfig.ruby, EXE, "build", EXAMPLE, "-o", dir)
-      raise "could not build examples/samplingkit.rmcp.rb:\n#{err}" unless status.success?
+      raise "could not build examples/samplingkit.rbst:\n#{err}" unless status.success?
 
       dir
     end
@@ -37,7 +37,7 @@ class TestSampling < Minitest::Test
   # error, the way an unsupported client would.
   class Client
     def initialize(dir, sampling: true)
-      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", chdir: dir)
+      @in, @out, @err, @wait = Open3.popen3("cargo", "run", "-q", "--locked", chdir: dir)
       @next = 1
       @sampling = sampling
       @asked = []

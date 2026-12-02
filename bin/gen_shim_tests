@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Generates shimcheck/tests/shims.rs from spec/shims/*.yml (SPEC.md layer L3).
+# Generates shimcheck/tests/shims.rs from spec/shims/*.yml (see DESIGN.md).
 # Each example becomes one #[test]; the entry's `rust:` template is pasted in as
 # text (repo-owned, never evaluated here). Expected values are the literals from
 # the catalog.

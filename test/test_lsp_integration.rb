@@ -16,7 +16,7 @@ class TestLspIntegration < Minitest::Test
   end
 
   def formkit
-    path = File.expand_path("../examples/formkit.rmcp.rb", __dir__)
+    path = File.expand_path("../examples/formkit.rbst", __dir__)
     [path, "file://#{path}", File.read(path)]
   end
 
@@ -131,7 +131,7 @@ class TestLspIntegration < Minitest::Test
 
   def test_completion_uses_the_real_module
     _, uri, = formkit
-    text = "server \"x\", version: \"0.1.0\" do\n  \n"
+    text = "mcp \"x\", version: \"0.1.0\" do\n  \n"
     reply = run_session({ jsonrpc: "2.0", method: "textDocument/didOpen",
                           params: { textDocument: { uri: uri, languageId: "ruby", version: 1, text: text } } },
                         { jsonrpc: "2.0", id: 4, method: "textDocument/completion",
